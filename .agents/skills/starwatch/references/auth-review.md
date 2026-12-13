@@ -25,5 +25,6 @@
 - **计算与存储**：腾讯云 4H4G（`43.142.87.248`）`/opt/starwatch`，4 容器运行（`mongo:9.0.4` 512M/0.25G WT、`fetcher` 512M、`scheduler` 512M、`frontend` 128M），宿主机仅绑定 `127.0.0.1`，不对外暴露明文端口；构建使用腾讯云内网 PyPI/npm 镜像（`Dockerfile.cn` + `docker-compose.override.yml`）。
 - **OAuth 应用**：已在星梦 `stardream.oauth_clients` 注册 `sd_app_starwatch_official`（`id=5`、Confidential、回调 `https://watch.stardreamfly.com/api/auth/callback`），`ADMIN_SUBS=3,12`，本机私密凭据存 `ai-server-ops/.private/tencent-4h4g-20261102/starwatch-oauth.json`（`0600`）。
 - **线上实测**：`/health` 200（`mongo: ok, edition: hosted`）、`/api/auth/config` 200（`auth_enabled: true, oauth_configured: true`）、匿名 `/api/tasks` 与 `/api/admin/overview` 均返回 401、`/api/auth/login` 返回 302 跳转 `api.stardreamfly.com/oauth2/authorize` 且 `sw_oauth_tx` 具备 `HttpOnly; SameSite=lax; Secure`。
+- **产品介绍落地页与全局深空视觉升级**：新增 `/welcome`（`frontend/src/views/LandingView.vue`、`components/landing/OrbitalHero.vue`、`SandboxAndPipeline.vue`），未登录访问首页自动展示含 Canvas 星空粒子网、轨道雷达扫描 HUD、五阶架构流水线、四场景交互沙盘、聚光灯能力矩阵与三档定价对比表的产品页，已登录用户可通过顶栏「介绍与定价」随时访问；控制台默认深空暗色主题并保留浅色切换，已部署至 `https://watch.stardreamfly.com` 并经 EgoLite 截图核验零横向溢出。
 
-[2026-12-13 | Antigravity | Gemini 4 Neon | 127563a4]
+[2026-12-13 | Antigravity | Gemini 4 Carbon | 127563a4]
