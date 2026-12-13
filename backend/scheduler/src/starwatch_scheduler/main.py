@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 
@@ -27,9 +29,10 @@ from starwatch_scheduler.memory_store import MemoryRepository
 from starwatch_scheduler.mongo_store import MongoRepository
 from starwatch_scheduler.notify_service import NotifyService
 from starwatch_scheduler.repository import TaskRepository
-from starwatch_scheduler.routers import runs, system, tasks
+from starwatch_scheduler.routers import admin, auth, debug, runs, system, tasks
 from starwatch_scheduler.task_service import TaskService
 
+logger = logging.getLogger(__name__)
 _SKIP_LIMIT = frozenset({"/health", "/api/health", "/docs", "/openapi.json", "/redoc"})
 RequestResponse = Callable[[Request], Awaitable[Response]]
 
@@ -69,7 +72,12 @@ def create_app(
     elif settings.repository_backend == "memory":
         repository = MemoryRepository()
     else:
-        repository = MongoRepository(settings.mongodb_uri, settings.mongodb_db)
+        repository = MongoRepository(
+            settings.mongodb_uri,
+            settings.mongodb_db,
+            run_retention_days=settings.run_retention_days,
+            notification_retention_days=settings.notification_retention_days,
+        )
     fetch_client = fetcher or HttpxFetchClient(
         settings.fetcher_base_url,
         settings.fetcher_timeout_seconds,
@@ -107,11 +115,18 @@ def create_app(
             await app.state.repo.close()
 
     app = FastAPI(title="星哨调度器", version="0.1.0", lifespan=lifespan)
+    session_secret = settings.session_secret.strip()
+    if not session_secret:
+        session_secret = secrets.token_urlsafe(32)
+        if settings.auth_enabled:
+            logger.warning("未配置 SESSION_SECRET，已生成临时密钥；服务重启后登录态会失效")
     app.state.settings = settings
+    app.state.session_secret = session_secret
     app.state.repo = repository
     app.state.fetcher = fetch_client
     app.state.notifier = NotifyService(repository)
     app.state.tasks = TaskService(repository)
+    app.state.debug_slots = asyncio.Semaphore(3)
     app.state.limiter = RateLimiter(
         settings.rate_limit_requests, settings.rate_limit_window_seconds
     )
@@ -119,12 +134,15 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Accept"],
     )
     _install_handlers(app)
+    app.include_router(auth.router, prefix="/api")
+    app.include_router(admin.router, prefix="/api")
     app.include_router(system.router, prefix="/api")
+    app.include_router(debug.router, prefix="/api")
     app.include_router(tasks.router, prefix="/api")
     app.include_router(runs.router, prefix="/api")
 

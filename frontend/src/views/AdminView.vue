@@ -1,0 +1,354 @@
+<script setup lang="ts">
+import {
+  Activity,
+  AlertTriangle,
+  Layers,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  ShieldOff,
+  UserCheck,
+  Users,
+  UserX,
+} from '@lucide/vue'
+import { onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import EmptyState from '@/components/common/EmptyState.vue'
+import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
+import ModulePageShell from '@/components/common/ModulePageShell.vue'
+import OutcomeBadge from '@/components/common/OutcomeBadge.vue'
+import StatCard from '@/components/common/StatCard.vue'
+import { ApiError, api, withQuery } from '@/lib/client'
+import { TASK_TYPE_LABEL } from '@/lib/constants'
+import { formatDateTime, formatLatency } from '@/lib/format'
+import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
+import type { AdminOverview, AdminUserSummary, Page, RunSummary, Task, User } from '@/types/api'
+
+const auth = useAuthStore()
+const ui = useUiStore()
+
+const loading = ref(true)
+const error = ref('')
+const overview = ref<AdminOverview | null>(null)
+const users = ref<AdminUserSummary[]>([])
+const totalUsers = ref(0)
+const query = ref('')
+
+const selected = ref<AdminUserSummary | null>(null)
+const userTasks = ref<Task[]>([])
+const userRuns = ref<RunSummary[]>([])
+const detailLoading = ref(false)
+const busyUserId = ref('')
+
+async function loadAll() {
+  loading.value = true
+  error.value = ''
+  try {
+    const [ov, page] = await Promise.all([
+      api<AdminOverview>('/admin/overview'),
+      api<Page<AdminUserSummary>>(
+        withQuery('/admin/users', { q: query.value.trim() || undefined, limit: 50 }),
+      ),
+    ])
+    overview.value = ov
+    users.value = page.items
+    totalUsers.value = page.total
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : '加载管理后台数据失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function inspectUser(row: AdminUserSummary) {
+  selected.value = row
+  detailLoading.value = true
+  try {
+    const [tasksPage, runsPage] = await Promise.all([
+      api<Page<Task>>(withQuery('/admin/tasks', { owner_id: row.user.id, limit: 20 })),
+      api<Page<RunSummary>>(withQuery('/admin/runs', { owner_id: row.user.id, limit: 20 })),
+    ])
+    userTasks.value = tasksPage.items
+    userRuns.value = runsPage.items
+  } catch (err) {
+    ui.flash(err instanceof ApiError ? err.message : '读取用户详情失败')
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function toggleAdmin(row: AdminUserSummary) {
+  busyUserId.value = row.user.id
+  try {
+    const updated = await api<User>(`/admin/users/${encodeURIComponent(row.user.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_admin: !row.user.is_admin }),
+    })
+    row.user = updated
+    ui.flash(updated.is_admin ? `已将 ${updated.nickname} 设为管理员` : `已取消 ${updated.nickname} 的管理员权限`)
+    await loadAll()
+  } catch (err) {
+    ui.flash(err instanceof ApiError ? err.message : '更新权限失败')
+  } finally {
+    busyUserId.value = ''
+  }
+}
+
+async function toggleDisabled(row: AdminUserSummary) {
+  busyUserId.value = row.user.id
+  try {
+    const updated = await api<User>(`/admin/users/${encodeURIComponent(row.user.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ disabled: !row.user.disabled }),
+    })
+    row.user = updated
+    ui.flash(updated.disabled ? `已禁用 ${updated.nickname}` : `已恢复 ${updated.nickname}`)
+    await loadAll()
+  } catch (err) {
+    ui.flash(err instanceof ApiError ? err.message : '更新状态失败')
+  } finally {
+    busyUserId.value = ''
+  }
+}
+
+onMounted(() => void loadAll())
+</script>
+
+<template>
+  <ModulePageShell
+    title="管理后台"
+    description="查看星梦用户列表、任务分布、运行记录以及账号权限。"
+    :icon="ShieldCheck"
+    accent="rose"
+  >
+    <template #actions>
+      <button class="btn" type="button" :disabled="loading" @click="loadAll">
+        <RefreshCw :size="15" />
+        刷新
+      </button>
+    </template>
+
+    <LoadingSkeleton v-if="loading && !overview" />
+    <EmptyState
+      v-else-if="error"
+      title="无法加载管理后台"
+      :description="error"
+      :icon="ShieldOff"
+      accent="rose"
+    />
+    <template v-else-if="overview">
+      <section class="stats-grid">
+        <StatCard
+          label="注册用户"
+          :value="overview.total_users"
+          :hint="`活跃 ${overview.active_users} · 管理员 ${overview.admin_users} · 禁用 ${overview.disabled_users}`"
+          :icon="Users"
+          accent="rose"
+        />
+        <StatCard
+          label="全站任务"
+          :value="overview.stats.tasks"
+          :hint="`启用 ${overview.stats.enabled}（网页 ${overview.stats.page_change} / 接口 ${overview.stats.api_check} / 压测 ${overview.stats.load_test}）`"
+          :icon="Layers"
+          accent="blue"
+        />
+        <StatCard
+          label="今日运行"
+          :value="overview.stats.runs_today"
+          :hint="`内容变化 ${overview.stats.changed_today}`"
+          :icon="Activity"
+          accent="emerald"
+        />
+        <StatCard
+          label="今日异常"
+          :value="overview.stats.problems_today"
+          :hint="`未读告警 ${overview.stats.unread_notifications}`"
+          :icon="AlertTriangle"
+          accent="amber"
+        />
+      </section>
+
+      <section class="panel" style="margin-top: 16px">
+        <div
+          style="
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 12px;
+          "
+        >
+          <h2 style="margin: 0; font-size: 15px">用户列表（共 {{ totalUsers }} 人）</h2>
+          <form style="display: flex; gap: 8px" @submit.prevent="loadAll">
+            <input
+              v-model="query"
+              type="search"
+              placeholder="搜索昵称 / handle / 邮箱 / sub"
+              style="min-width: 240px"
+            />
+            <button class="btn" type="submit">
+              <Search :size="14" />
+              搜索
+            </button>
+          </form>
+        </div>
+
+        <EmptyState
+          v-if="users.length === 0"
+          title="暂无用户记录"
+          description="用户通过星梦 OAuth 登录后会出现在这里。"
+          :icon="Users"
+          accent="rose"
+        />
+        <div v-else class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>用户</th>
+                <th>邮箱 / VIP</th>
+                <th>任务（启用/总数）</th>
+                <th>运行次数</th>
+                <th>最近登录</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in users" :key="row.user.id">
+                <td>
+                  <strong>{{ row.user.nickname }}</strong>
+                  <span v-if="row.user.is_admin" class="badge" style="margin-left: 6px">管理员</span>
+                  <div class="hint">@{{ row.user.handle || row.user.sub }}</div>
+                </td>
+                <td>
+                  <div>{{ row.user.email || '—' }}</div>
+                  <div class="hint">{{ row.user.is_vip ? row.user.vip_tier : '普通用户' }}</div>
+                </td>
+                <td>{{ row.enabled_task_count }} / {{ row.task_count }}</td>
+                <td>{{ row.run_count }}</td>
+                <td>{{ formatDateTime(row.user.last_login_at) }}</td>
+                <td>
+                  <span class="badge">{{ row.user.disabled ? '已禁用' : '正常' }}</span>
+                </td>
+                <td>
+                  <div style="display: flex; gap: 6px; flex-wrap: wrap">
+                    <button class="btn" type="button" @click="inspectUser(row)">查看任务</button>
+                    <button
+                      v-if="row.user.id !== auth.user?.id"
+                      class="btn"
+                      type="button"
+                      :disabled="busyUserId === row.user.id"
+                      @click="toggleAdmin(row)"
+                    >
+                      <ShieldOff v-if="row.user.is_admin" :size="14" />
+                      <ShieldCheck v-else :size="14" />
+                      {{ row.user.is_admin ? '取消管理' : '设为管理' }}
+                    </button>
+                    <button
+                      v-if="row.user.id !== auth.user?.id"
+                      class="btn"
+                      type="button"
+                      :disabled="busyUserId === row.user.id"
+                      @click="toggleDisabled(row)"
+                    >
+                      <UserCheck v-if="row.user.disabled" :size="14" />
+                      <UserX v-else :size="14" />
+                      {{ row.user.disabled ? '恢复' : '禁用' }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section v-if="selected" class="panel" style="margin-top: 16px">
+        <div
+          style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+          "
+        >
+          <div>
+            <h2 style="margin: 0; font-size: 15px">
+              用户详情：{{ selected.user.nickname }}（@{{ selected.user.handle || selected.user.sub }}）
+            </h2>
+            <p class="hint" style="margin: 4px 0 0">
+              ID: {{ selected.user.id }} · 注册于 {{ formatDateTime(selected.user.created_at) }}
+            </p>
+          </div>
+          <button class="btn" type="button" @click="selected = null">收起</button>
+        </div>
+
+        <LoadingSkeleton v-if="detailLoading" />
+        <div v-else style="display: grid; gap: 16px">
+          <div>
+            <h3 style="margin: 0 0 8px; font-size: 14px">该用户的监控任务（最近 20 条）</h3>
+            <p v-if="userTasks.length === 0" class="hint">该用户还没有创建任务。</p>
+            <div v-else class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>名称</th>
+                    <th>类型</th>
+                    <th>目标地址</th>
+                    <th>状态</th>
+                    <th>最近结果</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="task in userTasks" :key="task.id">
+                    <td>{{ task.name }}</td>
+                    <td>{{ TASK_TYPE_LABEL[task.task_type] }}</td>
+                    <td style="max-width: 320px; overflow: hidden; text-overflow: ellipsis">
+                      {{ task.request.url }}
+                    </td>
+                    <td>{{ task.enabled ? '启用' : '暂停' }}</td>
+                    <td>
+                      <OutcomeBadge v-if="task.last_outcome" :outcome="task.last_outcome" />
+                      <span v-else class="hint">未运行</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <h3 style="margin: 0 0 8px; font-size: 14px">该用户的运行记录（最近 20 条）</h3>
+            <p v-if="userRuns.length === 0" class="hint">暂无运行记录。</p>
+            <div v-else class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>任务</th>
+                    <th>结果</th>
+                    <th>状态码 / 耗时</th>
+                    <th>摘要</th>
+                    <th>开始时间</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="run in userRuns" :key="run.id">
+                    <td>
+                      <RouterLink :to="`/runs/${run.id}`">{{ run.task_name }}</RouterLink>
+                    </td>
+                    <td><OutcomeBadge :outcome="run.outcome" /></td>
+                    <td>{{ run.status_code ?? '—' }} / {{ formatLatency(run.latency_ms) }}</td>
+                    <td>{{ run.summary }}</td>
+                    <td>{{ formatDateTime(run.started_at) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
+  </ModulePageShell>
+</template>

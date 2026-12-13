@@ -233,3 +233,21 @@ def test_disabled_notification_retains_configuration_and_suppresses_delivery() -
         changed = client.post(f"/api/tasks/{task['id']}/run")
         assert changed.json()["outcome"] == "changed"
         assert client.get("/api/notifications").json()["total"] == 0
+
+
+def test_tools_and_preset_tags() -> None:
+    """其他程序能看到可调用接口，预设标签只能用给定名字。"""
+    app = create_app(_settings(), repo=MemoryRepository(), fetcher=FakeFetcher())
+    with TestClient(app) as client:
+        tools = client.get("/api/tools")
+        assert tools.status_code == 200
+        names = {item["name"] for item in tools.json()}
+        assert {"list_tasks", "create_task", "run_task"} <= names
+        created = client.post("/api/tasks", json={**_page_task(), "tags": ["价格"]})
+        assert created.status_code == 201
+        assert created.json()["tags"] == ["价格"]
+        rejected = client.post("/api/tasks", json={**_page_task(), "tags": ["自定义"]})
+        assert rejected.status_code == 422
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        assert health.json()["edition"] == "community"

@@ -1,12 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { MODULES } from '@/lib/navigation'
+import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore } from '@/stores/catalog'
 import { useUiStore } from '@/stores/ui'
 
 const route = useRoute()
 const ui = useUiStore()
 const catalog = useCatalogStore()
+const auth = useAuthStore()
+
+const visibleModules = computed(() =>
+  MODULES.filter((item) => !item.adminOnly || auth.isAdmin),
+)
 
 function select(id: string) {
   if (route.meta.module === id) ui.submenuCollapsed = false
@@ -17,7 +24,7 @@ function select(id: string) {
 <template>
   <nav class="rail" aria-label="模块">
     <RouterLink
-      v-for="item in MODULES"
+      v-for="item in visibleModules"
       :key="item.id"
       :to="item.to"
       class="rail-link"

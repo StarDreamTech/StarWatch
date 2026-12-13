@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     rate_limit_requests: int = 120
     rate_limit_window_seconds: int = 60
+    allow_private_networks: bool = False
 
     @property
     def cors_origin_list(self) -> list[str]:

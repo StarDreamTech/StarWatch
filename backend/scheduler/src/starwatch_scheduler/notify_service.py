@@ -53,6 +53,7 @@ class NotifyService:
         delivery = await _deliver(task, event)
         note = Notification(
             id=str(uuid4()),
+            owner_id=task.owner_id,
             task_id=task.id,
             task_name=task.name,
             run_id=run.id,

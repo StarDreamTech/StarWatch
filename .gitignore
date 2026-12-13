@@ -233,3 +233,6 @@ pnpm-debug.log*
 # StarWatch runtime
 .coverage
 htmlcov/
+
+# OS
+.DS_Store

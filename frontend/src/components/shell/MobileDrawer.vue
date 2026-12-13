@@ -1,10 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { MODULES } from '@/lib/navigation'
+import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 
 const route = useRoute()
 const ui = useUiStore()
+const auth = useAuthStore()
+const visibleModules = computed(() =>
+  MODULES.filter((item) => !item.adminOnly || auth.isAdmin),
+)
 </script>
 
 <template>
@@ -16,7 +22,7 @@ const ui = useUiStore()
       @click="ui.drawerOpen = false"
     />
     <nav class="drawer" aria-label="移动导航">
-      <section v-for="item in MODULES" :key="item.id" :data-accent="item.accent">
+      <section v-for="item in visibleModules" :key="item.id" :data-accent="item.accent">
         <h2>{{ item.name }}</h2>
         <RouterLink
           v-for="child in item.children"

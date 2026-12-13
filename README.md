@@ -4,7 +4,9 @@
 
 星哨是一个可以自己托管的定时监控平台。你用标准的五段 cron，或者 `every 30s`、`every 1 minute`、`每 2 分钟` 这样的间隔，定义什么时候去看一个页面或接口。调度器只负责时间和存储；真正发请求的是无状态的抓取器。
 
-它盯住的是你指定的字段，不是整页哈希。页面变化、接口断言和短时压测是三种内置任务。403、429、验证码、空正文、空提取和超时都是一等结果，不会被悄悄写成「没有变化」。
+它盯住的是你指定的字段，不是整页哈希。页面变化、接口断言和短时压测是三种内置任务。抓取默认直连，也可以按任务指定代理，协议为 http、https、socks5 或 socks5h。页面清洗默认用 XPath、CSS、正则、JSONPath、Markdown、过滤器和内置函数，这些结果是稳定的。模型清洗和浏览器工具可选，没有配置时会明确失败。内容监控可以勾选常用预设标签。`GET /api/tools` 列出其他程序可以调用的接口。403、429、验证码、空正文、空提取和超时都是一等结果，不会被悄悄写成「没有变化」。
+
+自托管默认是社区用法。把自己部署的服务设为 `EDITION=hosted` 时，设置页会标成托管服务，便于打开模型清洗和浏览器工具。本仓库不处理付款。模型清洗读取抓取器环境变量 `STARWATCH_AI_ENDPOINT`，请求体是 `{"instruction","text"}`，响应要是 `{"values":["..."]}`。可选的 `STARWATCH_AI_TOKEN` 只放在环境变量里。
 
 ## 架构
 
@@ -127,8 +129,8 @@ mine-pool = "my_package.proxy:build_mine_pool"
 | 提供者 | 参数 |
 | --- | --- |
 | `direct` | 无 |
-| `static` | `url`，支持 `http`、`https`、`socks5` |
-| `rotating` | `urls`，代理 URL 数组，进程内轮询 |
+| `static` | `url`，或 `scheme`、`server`、`port`，可选 `username`、`password`。`scheme` 为 `http`、`https`、`socks5`、`socks5h`。`socks` 按 `socks5` 处理 |
+| `rotating` | `urls`，上述协议的 URL 数组，进程内轮询 |
 | `pool_api` | 存根。约定 `GET {endpoint}` 返回 `{"proxy": "http://ip:port"}` |
 
 外部代理池目前只保留这个槽位。接入你自己的池时实现 `ProxyProvider.resolve`，不要在未实现时退回直连。
@@ -149,7 +151,28 @@ mine-pool = "my_package.proxy:build_mine_pool"
 
 站内通知在「变化 / 失败 / 拦截」时写入。Webhook 是否送达另记一笔，失败不会回滚这次运行。邮件通知仍是存根。
 
-Playwright、curl_cffi 和 DrissionPage 也是存根，方便以后换成浏览器请求。当前可用的请求器是 httpx。
+当前可用的请求器是 requests、httpx 和 curl_cffi；curl_cffi 使用 Chrome TLS 指纹。
+Playwright、DrissionPage 和 browser 仍是明确失败的存根。
+
+## 请求调试台
+
+打开前端的「请求调试台」（`/debug`），无需创建定时任务：
+
+1. 粘贴 URL 或 cURL（bash / POSIX），点击「导入请求」。
+2. 编辑方法、查询参数、Headers、Cookies 和 JSON／表单／原文数据体。
+3. 勾选 requests、httpx、curl_cffi，点击「分别试跑」。每个库独立会话、各发送一次。
+4. 查看状态码、耗时、正文、响应头和错误；「链接」页将 HTML 链接转绝对地址并去重，可导出 TXT。
+5. 「Python 代码」按当前编辑配置生成代码，可复制或下载；运行导出代码前安装对应库。
+6. 「转为监控」带入当前请求和选中的结果库，填写名称与提取规则后保存。默认关闭定时启用，保存前不会创建任务。
+
+HTTP 成功不代表拿到了目标内容，需要检查正文；验证码和 403、429 会分类显示。
+调试最多选择 3 个库，单库配置超时上限 30 秒；正文预览最多 200000 字符、链接最多 1000 条，截断时会提示。
+cURL 只作文本解析，未知参数明确报错，不执行 shell、不读取 `@文件`，暂不支持 multipart 文件上传。
+未编辑时保留 URL 与表单原有编码和重复键；编辑后重建编码。重复请求头暂需合并后再导入。
+调试配置不写数据库或浏览器持久存储；「转为监控」后手动保存的任务会持久化请求。
+TLS 校验默认开启，证书失败会返回错误；关闭校验会影响请求安全，应按目标环境配置可信证书。
+
+API：`POST /api/debug/import`、`POST /api/debug/run`、`POST /api/debug/code`，请求模型见 `/docs`。
 
 ## 许可
 

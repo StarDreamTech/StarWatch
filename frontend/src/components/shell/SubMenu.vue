@@ -11,7 +11,12 @@ const current = computed(() => moduleById(route.meta.module))
 </script>
 
 <template>
-  <aside class="submenu" :class="{ collapsed: ui.submenuCollapsed }" :data-accent="current.accent">
+  <aside
+    v-if="current.children.length > 1"
+    class="submenu"
+    :class="{ collapsed: ui.submenuCollapsed }"
+    :data-accent="current.accent"
+  >
     <div class="submenu-inner">
       <button class="collapse-btn" type="button" @click="ui.submenuCollapsed = true">
         <PanelLeftClose :size="16" />

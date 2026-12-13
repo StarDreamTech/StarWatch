@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     mongodb_uri: str = "mongodb://localhost:27017"
     mongodb_db: str = "starwatch"
     repository_backend: Literal["mongo", "memory"] = "mongo"
+    edition: Literal["community", "hosted"] = "community"
     scheduler_host: str = "0.0.0.0"
     scheduler_port: int = 8080
     scheduler_enabled: bool = True
@@ -31,7 +32,20 @@ class Settings(BaseSettings):
     scheduler_max_concurrency: int = 8
     scheduler_load_concurrency: int = 1
     fetcher_base_url: str = "http://localhost:8081"
-    fetcher_timeout_seconds: float = 90
+    fetcher_timeout_seconds: float = 120
+    allow_private_networks: bool = False
+    run_retention_days: int = 30
+    notification_retention_days: int = 30
+    auth_enabled: bool = False
+    oauth_issuer: str = "https://api.stardreamfly.com"
+    oauth_client_id: str = ""
+    oauth_client_secret: str = ""
+    oauth_redirect_uri: str = "http://localhost:5173/api/auth/callback"
+    oauth_scopes: str = "profile email vip"
+    oauth_trust_upstream_admin_role: bool = False
+    session_secret: str = ""
+    session_ttl_seconds: int = 7 * 24 * 3600
+    admin_subs: str = ""
     app_timezone: str = "Asia/Shanghai"
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:5173"
@@ -42,6 +56,11 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         """拆开逗号分隔的 CORS 来源。空字符串会被丢掉。"""
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+    @property
+    def admin_sub_set(self) -> frozenset[str]:
+        """解析管理员 sub 白名单。"""
+        return frozenset(item.strip() for item in self.admin_subs.split(",") if item.strip())
 
 
 def get_settings() -> Settings:

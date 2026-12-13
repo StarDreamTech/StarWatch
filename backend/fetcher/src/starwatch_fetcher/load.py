@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import math
 import time
+from typing import Any
 
 from starwatch_core.classify import ProxyChoice
 from starwatch_core.constants import (
@@ -13,7 +14,9 @@ from starwatch_core.constants import (
     PERCENTILE_P50,
     PERCENTILE_P95,
 )
-from starwatch_core.protocols import Requester
+from starwatch_core.errors import UnsafeUrlError
+from starwatch_core.netsec import validate_outbound_url
+from starwatch_core.protocols import ProxyProvider, Requester
 from starwatch_core.schemas import (
     FetchEnvelope,
     LoadSample,
@@ -27,16 +30,21 @@ from starwatch_core.schemas import (
 async def run_load(
     requester: Requester,
     spec: RequestSpec,
-    proxy: ProxyChoice,
+    provider: ProxyProvider,
+    proxy_params: dict[str, Any],
     load: LoadSpec,
+    *,
+    allow_private: bool = False,
 ) -> FetchEnvelope:
     """按并发和 QPS 发出一批请求并汇总。
 
     Args:
         requester: 已解析的请求器。
         spec: 单次请求描述。
-        proxy: 本批请求共用的代理。
+        provider: 代理提供者（轮询代理可在每次请求时切换出口）。
+        proxy_params: 代理参数。
         load: 并发、速率和停止条件。
+        allow_private: 是否允许重定向到私网地址。
 
     Returns:
         顶层 outcome 表示整批结果，samples 只保留少量状态。
@@ -47,16 +55,29 @@ async def run_load(
     semaphore = asyncio.Semaphore(load.concurrency)
     tasks: list[asyncio.Task[FetchEnvelope]] = []
     started = 0
+    last_label = provider.name
     while started < target:
-        if deadline is not None and time.monotonic() >= deadline:
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
             break
         await semaphore.acquire()
-        tasks.append(asyncio.create_task(_one(semaphore, requester, spec, proxy)))
+        proxy = await provider.resolve(proxy_params)
+        last_label = proxy.label
+        effective_spec = spec
+        if deadline is not None:
+            remaining = max(0.2, deadline - time.monotonic())
+            if remaining < spec.timeout_seconds:
+                effective_spec = spec.model_copy(update={"timeout_seconds": remaining})
+        tasks.append(
+            asyncio.create_task(
+                _one(semaphore, requester, effective_spec, proxy, allow_private=allow_private)
+            )
+        )
         started += 1
         if interval and started < target:
             await asyncio.sleep(interval)
     results = list(await asyncio.gather(*tasks))
-    return _aggregate(results, requester.name, proxy.label)
+    return _aggregate(results, requester.name, last_label)
 
 
 async def _one(
@@ -64,12 +85,25 @@ async def _one(
     requester: Requester,
     spec: RequestSpec,
     proxy: ProxyChoice,
+    *,
+    allow_private: bool = False,
 ) -> FetchEnvelope:
     """发出单次请求，并在结束后释放并发名额。"""
     try:
         from starwatch_fetcher.service import envelope_from_exchange
 
         raw = await requester.execute(spec, proxy)
+        if raw.final_url and raw.final_url != str(spec.url):
+            try:
+                await validate_outbound_url(raw.final_url, allow_private=allow_private)
+            except UnsafeUrlError as exc:
+                return FetchEnvelope(
+                    outcome=Outcome.FAILURE,
+                    error_type="ssrf_blocked",
+                    error_message=f"重定向被拦截：{exc.message}",
+                    requester=requester.name,
+                    proxy_label=proxy.label,
+                )
         return envelope_from_exchange(raw, {}, requester.name, proxy.label, load=None)
     finally:
         semaphore.release()

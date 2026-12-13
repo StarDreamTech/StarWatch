@@ -5,7 +5,9 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 
 export type NotifyCategory = 'change' | 'failure' | 'block'
 export type DeliveryStatus = 'sent' | 'skipped' | 'failed' | 'not_implemented'
 export type DiffStatus = 'added' | 'removed' | 'modified' | 'unchanged'
-export type ExtractorKind = 'css' | 'xpath' | 'jsonpath' | 'regex' | 'markdown'
+export type ExtractorKind =
+  'css' | 'xpath' | 'jsonpath' | 'regex' | 'markdown' | 'filter' | 'python' | 'ai'
+export type PresetTag = '标题' | '正文' | '价格' | '库存' | '公告' | '链接' | '版本' | '状态'
 export type TargetType = 'auto' | 'html' | 'json' | 'text'
 export type AssertionKind = 'status' | 'latency_ms' | 'body_contains' | 'jsonpath' | 'header'
 
@@ -19,6 +21,7 @@ export interface Health {
   status: 'ok' | 'degraded'
   service: string
   mongo: 'ok' | 'down' | 'skipped'
+  edition?: 'community' | 'hosted'
 }
 
 export interface Schedule {
@@ -94,6 +97,7 @@ export interface Task {
   assertions: AssertionSpec[]
   load: LoadSpec | null
   notify: NotifySpec
+  tags?: PresetTag[]
   next_run_at: string
   last_run_at: string | null
   last_outcome: Outcome | null
@@ -117,6 +121,7 @@ export interface TaskCreate {
   assertions: AssertionSpec[]
   load: LoadSpec | null
   notify: NotifySpec
+  tags: PresetTag[]
 }
 
 export interface FieldDiff {
@@ -228,4 +233,57 @@ export interface Page<T> {
   total: number
   limit: number
   offset: number
+}
+
+export interface FetchEnvelope {
+  outcome: Outcome
+  error_type: string | null
+  error_message: string | null
+  status_code: number | null
+  latency_ms: number | null
+  headers: Record<string, string>
+  body: string
+  body_truncated: boolean
+  final_url: string | null
+  requester: string
+}
+
+export interface AuthConfig {
+  auth_enabled: boolean
+  oauth_configured: boolean
+  edition: 'community' | 'hosted'
+  login_url: string
+}
+
+export interface User {
+  id: string
+  issuer: string
+  sub: string
+  uid: number | null
+  handle: string
+  nickname: string
+  avatar_url: string | null
+  email: string | null
+  email_verified: boolean
+  vip_tier: string
+  is_vip: boolean
+  is_admin: boolean
+  disabled: boolean
+  created_at: string
+  last_login_at: string
+}
+
+export interface AdminUserSummary {
+  user: User
+  task_count: number
+  enabled_task_count: number
+  run_count: number
+}
+
+export interface AdminOverview {
+  total_users: number
+  active_users: number
+  admin_users: number
+  disabled_users: number
+  stats: Stats
 }

@@ -8,6 +8,8 @@ from typing import Any
 import httpx
 
 from starwatch_core.constants import WEBHOOK_TIMEOUT_SECONDS
+from starwatch_core.errors import UnsafeUrlError
+from starwatch_core.netsec import allow_private_networks_from_env, validate_outbound_url
 from starwatch_core.schemas import NotifyCategory
 
 
@@ -49,13 +51,20 @@ class WebhookNotifier:
     description = "HTTP Webhook。参数 url 是接收地址。"
     implemented = True
 
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        allow_private_networks: bool | None = None,
+    ) -> None:
         """创建通知器。
 
         Args:
             transport: 测试用传输层。
+            allow_private_networks: 是否允许访问私网 Webhook；为空时读环境变量。
         """
         self._transport = transport
+        self._allow_private_networks = allow_private_networks
 
     async def send(self, event: Event, params: dict[str, Any]) -> Delivery:
         """POST 事件载荷。
@@ -70,13 +79,23 @@ class WebhookNotifier:
         url = params.get("url")
         if not isinstance(url, str) or not url.strip():
             return Delivery(status="failed", detail="缺少 webhook url")
+        if self._transport is None:
+            allow_private = (
+                self._allow_private_networks
+                if self._allow_private_networks is not None
+                else allow_private_networks_from_env()
+            )
+            try:
+                await validate_outbound_url(url, allow_private=allow_private)
+            except UnsafeUrlError as exc:
+                return Delivery(status="failed", detail=exc.message)
         body = {
             "title": event.title,
             "message": event.message,
             "category": event.category,
             **event.payload,
         }
-        kwargs: dict[str, object] = {"timeout": WEBHOOK_TIMEOUT_SECONDS}
+        kwargs: dict[str, object] = {"timeout": WEBHOOK_TIMEOUT_SECONDS, "trust_env": False}
         if self._transport is not None:
             kwargs["transport"] = self._transport
         try:

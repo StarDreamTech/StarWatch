@@ -5,11 +5,14 @@ import { useRoute, useRouter } from 'vue-router'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
 import PairEditor from '@/components/common/PairEditor.vue'
 import { ApiError, api } from '@/lib/client'
+import { takeDebugRequest } from '@/lib/debugTransfer'
 import {
   ASSERTION_KINDS,
+  CLEAN_FUNCTIONS,
   EXTRACTOR_KINDS,
   EXTRACTOR_LABEL,
   HTTP_METHODS,
+  PRESET_TAGS,
   taskListPath,
 } from '@/lib/constants'
 import { moduleById } from '@/lib/navigation'
@@ -17,12 +20,17 @@ import {
   defaultRule,
   draftFromTask,
   emptyDraft,
+  expressionPlaceholder,
   extractorAllowed,
   payloadFromDraft,
+  PRESET_RULES,
+  PROXY_SCHEMES,
   type TaskDraft,
 } from '@/lib/taskDraft'
 import { useUiStore } from '@/stores/ui'
-import type { PluginInfo, Run, Task, TaskType } from '@/types/api'
+import type { PluginInfo, PresetTag, Run, Task, TaskType } from '@/types/api'
+
+const NO_ATTRIBUTE = new Set(['markdown', 'filter', 'python', 'ai'])
 
 const route = useRoute()
 const router = useRouter()
@@ -35,6 +43,27 @@ const taskType = computed(() => route.meta.taskType as TaskType)
 const editingId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
 const current = computed(() => moduleById(route.meta.module))
 const draft = reactive<TaskDraft>(emptyDraft('page_change'))
+
+function togglePreset(tag: PresetTag) {
+  const preset = PRESET_RULES[tag]
+  const selected = draft.tags.includes(tag)
+  if (selected) {
+    draft.tags = draft.tags.filter((item) => item !== tag)
+    draft.rules = draft.rules.filter(
+      (rule) =>
+        !(
+          rule.name === preset.name &&
+          rule.kind === preset.kind &&
+          rule.expression === preset.expression &&
+          rule.attribute === preset.attribute
+        ),
+    )
+    return
+  }
+  if (!extractorAllowed(draft.targetType, preset.kind)) return
+  draft.tags = [...draft.tags, tag]
+  if (!draft.rules.some((rule) => rule.name === tag)) draft.rules.push({ ...preset })
+}
 
 const requesters = computed(() => plugins.value.filter((item) => item.slot === 'requester'))
 const proxies = computed(() => plugins.value.filter((item) => item.slot === 'proxy'))
@@ -53,6 +82,22 @@ async function load() {
   error.value = ''
   if (!editingId.value) {
     replaceDraft(emptyDraft(taskType.value))
+    const imported = takeDebugRequest()
+    if (imported) {
+      const request = imported.request
+      draft.url = request.url
+      draft.method = request.method
+      draft.headers = Object.entries(request.headers).map(([key, value]) => ({ key, value }))
+      draft.cookies = Object.entries(request.cookies).map(([key, value]) => ({ key, value }))
+      draft.query = Object.entries(request.query).map(([key, value]) => ({ key, value }))
+      draft.timeoutSeconds = String(request.timeout_seconds)
+      draft.followRedirects = request.follow_redirects
+      draft.verifyTls = request.verify_tls
+      draft.requester = imported.requester
+      draft.bodyMode = request.raw_body !== null ? 'raw' : 'none'
+      draft.rawBody = request.raw_body ?? ''
+      draft.enabled = false
+    }
     return
   }
   loading.value = true
@@ -283,11 +328,57 @@ async function runNow() {
         </div>
         <p v-if="requesterInfo" class="hint">{{ requesterInfo.description }}</p>
         <p v-if="proxyInfo" class="hint">{{ proxyInfo.description }}</p>
-        <label v-if="draft.proxyProvider === 'static'" class="field"
-          >代理 URL<input v-model="draft.proxyUrl" placeholder="http://127.0.0.1:8088"
-        /></label>
-        <label v-else-if="draft.proxyProvider === 'rotating'" class="field"
-          >代理列表，每行一个<textarea v-model="draft.proxyUrls" />
+        <template v-if="draft.proxyProvider === 'static'">
+          <label class="field">
+            填写方式
+            <select v-model="draft.proxyInputMode">
+              <option value="fields">协议、服务器和端口</option>
+              <option value="url">URL</option>
+            </select>
+          </label>
+          <template v-if="draft.proxyInputMode === 'fields'">
+            <div class="grid-2">
+              <label class="field">
+                协议
+                <select v-model="draft.proxyScheme">
+                  <option v-for="scheme in PROXY_SCHEMES" :key="scheme" :value="scheme">
+                    {{ scheme }}
+                  </option>
+                </select>
+              </label>
+              <label class="field">
+                端口
+                <input v-model="draft.proxyPort" inputmode="numeric" placeholder="1080" />
+              </label>
+            </div>
+            <label class="field">
+              服务器
+              <input v-model="draft.proxyServer" placeholder="127.0.0.1" autocomplete="off" />
+            </label>
+            <div class="grid-2">
+              <label class="field">
+                用户名
+                <input v-model="draft.proxyUsername" autocomplete="off" />
+              </label>
+              <label class="field">
+                密码
+                <input v-model="draft.proxyPassword" type="password" autocomplete="new-password" />
+              </label>
+            </div>
+            <p class="hint">
+              协议为 http、https、socks5 或 socks5h。socks5 在本机解析域名，socks5h
+              由代理服务器解析。用户名和密码可以留空。
+            </p>
+          </template>
+          <label v-else class="field">
+            代理 URL
+            <input v-model="draft.proxyUrl" placeholder="socks5://127.0.0.1:1080" />
+          </label>
+        </template>
+        <label v-else-if="draft.proxyProvider === 'rotating'" class="field">
+          代理列表，每行一个
+          <textarea v-model="draft.proxyUrls" placeholder="socks5://127.0.0.1:1080" />
+          <span>每行一个 http、https、socks5 或 socks5h URL。</span>
         </label>
         <label v-else-if="draft.proxyProvider === 'pool_api'" class="field"
           >代理池地址<input v-model="draft.proxyEndpoint" placeholder="http://pool.internal/lease"
@@ -316,6 +407,25 @@ async function runNow() {
       <section v-if="taskType === 'page_change'" id="extract" class="card form-card workflow-step">
         <h2>提取与转换</h2>
         <p class="hint">只比较这些字段。空提取会记为「内容为空」，不会覆盖上一份快照。</p>
+        <p class="hint">
+          过滤器和内置函数每次结果相同，可选函数：{{
+            CLEAN_FUNCTIONS.join('、')
+          }}。模型清洗可选，没有配置清洗地址时会失败。
+        </p>
+        <div class="tag-row" role="group" aria-label="预设标签">
+          <button
+            v-for="tag in PRESET_TAGS.filter((tag) =>
+              extractorAllowed(draft.targetType, PRESET_RULES[tag].kind),
+            )"
+            :key="tag"
+            class="btn-ghost"
+            type="button"
+            :aria-pressed="draft.tags.includes(tag)"
+            @click="togglePreset(tag)"
+          >
+            {{ tag }}
+          </button>
+        </div>
         <p v-if="draft.rules.some((rule) => rule.kind === 'markdown')" class="hint">
           Markdown 使用 CSS 元素选择器，图片保留为 ![描述](图片地址)，链接保留为 [文字](地址)。
           相对地址会根据实际页面地址补全。
@@ -342,11 +452,15 @@ async function runNow() {
               {{ EXTRACTOR_LABEL[kind] }}
             </option>
           </select>
-          <input v-model="rule.expression" placeholder="表达式" aria-label="表达式" />
+          <input
+            v-model="rule.expression"
+            :placeholder="expressionPlaceholder(rule.kind)"
+            aria-label="表达式"
+          />
           <input
             v-model="rule.attribute"
-            :disabled="rule.kind === 'markdown'"
-            :placeholder="rule.kind === 'markdown' ? '保留图片和链接' : '属性，可空'"
+            :disabled="NO_ATTRIBUTE.has(rule.kind)"
+            :placeholder="NO_ATTRIBUTE.has(rule.kind) ? '不使用属性' : '属性，可空'"
             aria-label="属性"
           />
           <button class="btn-ghost" type="button" @click="draft.rules.splice(index, 1)">

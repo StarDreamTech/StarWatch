@@ -47,7 +47,7 @@ const rows = computed<TableRow[]>(() =>
   tasks.value.map((task) => ({
     id: task.id,
     cells: {
-      name: task.name,
+      name: task.tags?.length ? `${task.name} · ${task.tags.join('、')}` : task.name,
       schedule: task.schedule.expression,
       target: task.request.url,
       requester: task.requester.name,

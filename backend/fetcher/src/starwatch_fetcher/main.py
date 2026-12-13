@@ -60,7 +60,9 @@ def create_app(settings: Settings | None = None, service: FetchService | None = 
 
     app = FastAPI(title="星哨抓取器", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
-    app.state.service = service or FetchService()
+    app.state.service = service or FetchService(
+        allow_private_networks=settings.allow_private_networks
+    )
     app.state.limiter = RateLimiter(
         settings.rate_limit_requests, settings.rate_limit_window_seconds
     )

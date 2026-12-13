@@ -16,6 +16,17 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      path: '/debug',
+      name: 'debug',
+      component: () => import('@/views/DebugView.vue'),
+      meta: {
+        title: '请求调试台',
+        description: '多请求库试跑与代码导出',
+        module: 'debug',
+        crumbs: ['请求调试台'],
+      },
+    },
+    {
       path: '/',
       name: 'overview',
       component: () => import('@/views/OverviewView.vue'),
@@ -176,6 +187,17 @@ const router = createRouter({
         description: '查看差异、响应和压测汇总。',
         module: 'runs',
         crumbs: ['运行记录', '详情'],
+      },
+    },
+    {
+      path: '/admin',
+      name: 'admin',
+      component: () => import('@/views/AdminView.vue'),
+      meta: {
+        title: '管理后台',
+        description: '查看星梦用户列表、任务分布与运行记录。',
+        module: 'admin',
+        crumbs: ['管理后台'],
       },
     },
     {

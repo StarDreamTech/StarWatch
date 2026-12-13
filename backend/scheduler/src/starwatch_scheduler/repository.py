@@ -5,11 +5,20 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol
 
-from starwatch_core.schemas import Notification, Outcome, Run, Snapshot, Stats, Task
+from starwatch_core.schemas import (
+    AdminUserSummary,
+    Notification,
+    Outcome,
+    Run,
+    Snapshot,
+    Stats,
+    Task,
+    User,
+)
 
 
 class TaskRepository(Protocol):
-    """任务、运行、快照和通知的存储。"""
+    """任务、运行、快照、通知与用户的存储。"""
 
     async def setup(self) -> None:
         """建立连接和索引。"""
@@ -19,6 +28,33 @@ class TaskRepository(Protocol):
 
     async def ping(self) -> bool:
         """存储是否可访问。"""
+
+    async def upsert_user(self, user: User) -> User:
+        """创建或更新 OAuth 登录用户。"""
+
+    async def get_user(self, user_id: str) -> User | None:
+        """按 id 读取用户。"""
+
+    async def list_users(
+        self,
+        *,
+        query: str | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[AdminUserSummary], int]:
+        """分页列出用户及其任务/运行统计。"""
+
+    async def update_user(
+        self,
+        user_id: str,
+        *,
+        is_admin: bool | None = None,
+        disabled: bool | None = None,
+    ) -> User | None:
+        """更新用户的管理员标记或禁用状态。"""
+
+    async def count_users(self) -> tuple[int, int, int, int]:
+        """返回 (total, active, admin, disabled) 用户计数。"""
 
     async def create_task(self, task: Task) -> Task:
         """插入任务。"""
@@ -39,6 +75,7 @@ class TaskRepository(Protocol):
         query: str | None,
         limit: int,
         offset: int,
+        owner_id: str | None = None,
     ) -> tuple[list[Task], int]:
         """分页列出任务。"""
 
@@ -67,6 +104,7 @@ class TaskRepository(Protocol):
         outcome: str | None,
         limit: int,
         offset: int,
+        owner_id: str | None = None,
     ) -> tuple[list[Run], int]:
         """分页列出运行记录。"""
 
@@ -88,11 +126,14 @@ class TaskRepository(Protocol):
         limit: int,
         offset: int,
         unread_only: bool,
+        owner_id: str | None = None,
     ) -> tuple[list[Notification], int]:
         """分页列出通知。"""
 
-    async def mark_notifications_read(self, ids: list[str] | None) -> int:
+    async def mark_notifications_read(
+        self, ids: list[str] | None, *, owner_id: str | None = None
+    ) -> int:
         """把指定通知或全部未读标为已读，返回更新条数。"""
 
-    async def stats(self, day_start: datetime) -> Stats:
+    async def stats(self, day_start: datetime, *, owner_id: str | None = None) -> Stats:
         """汇总总览数字。"""

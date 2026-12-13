@@ -48,6 +48,9 @@ HTTP_RESET_CONTENT = 205
 EMPTY_SUCCESS_STATUSES = frozenset({HTTP_NO_CONTENT, HTTP_RESET_CONTENT})
 REDACTED_HEADER_NAMES = frozenset({"authorization", "cookie", "set-cookie", "proxy-authorization"})
 PROXY_SCHEMES = frozenset({"http", "https", "socks5", "socks5h"})
+PRESET_TAGS = ("标题", "正文", "价格", "库存", "公告", "链接", "版本", "状态")
+TAG_MAX_COUNT = 8
+MODEL_CLEAN_CHARS = 20_000
 CAPTCHA_MARKERS = (
     "g-recaptcha",
     "h-captcha",

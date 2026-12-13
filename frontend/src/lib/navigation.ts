@@ -2,6 +2,7 @@ import {
   Bell,
   Blocks,
   Gauge,
+  FlaskConical,
   Globe,
   HeartPulse,
   LayoutDashboard,
@@ -9,12 +10,22 @@ import {
   Plus,
   ScrollText,
   Settings,
+  ShieldCheck,
 } from '@lucide/vue'
 import type { Component } from 'vue'
 import type { TaskType } from '@/types/api'
 
 export type ModuleId =
-  'overview' | 'pages' | 'checks' | 'load' | 'alerts' | 'plugins' | 'runs' | 'settings'
+  | 'overview'
+  | 'debug'
+  | 'pages'
+  | 'checks'
+  | 'load'
+  | 'alerts'
+  | 'plugins'
+  | 'runs'
+  | 'admin'
+  | 'settings'
 
 export type Accent = 'cyan' | 'blue' | 'emerald' | 'amber' | 'rose' | 'violet' | 'orange' | 'indigo'
 
@@ -32,6 +43,7 @@ export interface NavModule {
   accent: Accent
   to: string
   icon: Component
+  adminOnly?: boolean
   children: NavChild[]
 }
 
@@ -45,6 +57,22 @@ export const MODULES: NavModule[] = [
     icon: LayoutDashboard,
     children: [
       { name: '运行概览', description: '任务、今日运行和异常', to: '/', icon: LayoutDashboard },
+    ],
+  },
+  {
+    id: 'debug',
+    name: '请求调试台',
+    en: 'Request Lab',
+    accent: 'cyan',
+    to: '/debug',
+    icon: FlaskConical,
+    children: [
+      {
+        name: '请求调试台',
+        description: '导入、试跑、对比与代码导出',
+        to: '/debug',
+        icon: FlaskConical,
+      },
     ],
   },
   {
@@ -117,6 +145,18 @@ export const MODULES: NavModule[] = [
     icon: ScrollText,
     children: [
       { name: '全部运行', description: '结果、差异和响应正文', to: '/runs', icon: ScrollText },
+    ],
+  },
+  {
+    id: 'admin',
+    name: '管理后台',
+    en: 'Admin',
+    accent: 'rose',
+    to: '/admin',
+    icon: ShieldCheck,
+    adminOnly: true,
+    children: [
+      { name: '用户与全局监管', description: '查看所有用户、任务和运行记录', to: '/admin', icon: ShieldCheck },
     ],
   },
   {

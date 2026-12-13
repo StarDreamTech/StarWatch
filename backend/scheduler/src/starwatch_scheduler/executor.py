@@ -144,6 +144,7 @@ def _build_run(
     """把判定和抓取详情收成运行记录。"""
     return Run(
         id=str(uuid4()),
+        owner_id=task.owner_id,
         task_id=task.id,
         task_name=task.name,
         task_type=task.task_type,
@@ -173,6 +174,7 @@ def _crash_run(task: Task, started: datetime, finished: datetime) -> Run:
     """执行器自身出错时留下的失败记录。"""
     return Run(
         id=str(uuid4()),
+        owner_id=task.owner_id,
         task_id=task.id,
         task_name=task.name,
         task_type=task.task_type,

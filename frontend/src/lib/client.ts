@@ -32,7 +32,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   let response: Response
   try {
-    response = await fetch(`${apiBase()}${path}`, { ...init, headers })
+    response = await fetch(`${apiBase()}${path}`, {
+      credentials: 'include',
+      ...init,
+      headers,
+    })
   } catch {
     throw new ApiError(0, 'network', '无法连接调度器，请确认服务已经启动')
   }

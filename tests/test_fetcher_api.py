@@ -96,7 +96,7 @@ def test_fetch_extracts_markdown_and_validates_json_target(monkeypatch: pytest.M
         "_transport",
         httpx.MockTransport(lambda request: httpx.Response(200, text=body)),
     )
-    app = create_app(Settings(rate_limit_requests=1000))
+    app = create_app(Settings(rate_limit_requests=1000, allow_private_networks=True))
     with TestClient(app) as client:
         payload = {
             "task_type": "page_change",

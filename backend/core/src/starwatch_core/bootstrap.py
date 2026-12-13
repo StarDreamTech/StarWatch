@@ -6,9 +6,12 @@ import logging
 from importlib.metadata import entry_points
 
 from starwatch_core.extractors import (
+    ai_extractor,
     css_extractor,
+    filter_extractor,
     jsonpath_extractor,
     markdown_extractor,
+    python_extractor,
     regex_extractor,
     xpath_extractor,
 )
@@ -17,10 +20,12 @@ from starwatch_core.notifiers import email_notifier, none_notifier, webhook_noti
 from starwatch_core.proxies import direct_proxy, pool_api_proxy, rotating_proxy, static_proxy
 from starwatch_core.registry import Described, Registry
 from starwatch_core.requesters import (
+    browser_requester,
     curl_cffi_requester,
     drissionpage_requester,
     httpx_requester,
     playwright_requester,
+    requests_requester,
 )
 from starwatch_core.schemas import PluginInfo
 
@@ -56,9 +61,11 @@ def register_builtins() -> None:
         return
     for requester in (
         httpx_requester,
+        requests_requester,
         playwright_requester,
         curl_cffi_requester,
         drissionpage_requester,
+        browser_requester,
     ):
         requesters.register(requester)
     for proxy in (direct_proxy, static_proxy, rotating_proxy, pool_api_proxy):
@@ -69,6 +76,9 @@ def register_builtins() -> None:
         jsonpath_extractor,
         regex_extractor,
         markdown_extractor,
+        filter_extractor,
+        python_extractor,
+        ai_extractor,
     ):
         extractors.register(extractor)
     for notifier in (none_notifier, webhook_notifier, email_notifier):

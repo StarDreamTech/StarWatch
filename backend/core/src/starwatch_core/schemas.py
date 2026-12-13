@@ -29,12 +29,14 @@ from starwatch_core.constants import (
     NAME_MAX_LENGTH,
     QUERY_MAX_COUNT,
     SCHEDULE_MAX_LENGTH,
+    TAG_MAX_COUNT,
 )
 
 NotifyCategory = Literal["change", "failure", "block"]
 DeliveryStatus = Literal["sent", "skipped", "failed", "not_implemented"]
 DiffStatus = Literal["added", "removed", "modified", "unchanged"]
-ExtractorKind = Literal["css", "xpath", "jsonpath", "regex", "markdown"]
+ExtractorKind = Literal["css", "xpath", "jsonpath", "regex", "markdown", "filter", "python", "ai"]
+PresetTag = Literal["标题", "正文", "价格", "库存", "公告", "链接", "版本", "状态"]
 TargetType = Literal["auto", "html", "json", "text"]
 AssertionKind = Literal["status", "latency_ms", "body_contains", "jsonpath", "header"]
 
@@ -99,6 +101,7 @@ class Health(_StrictModel):
     status: Literal["ok", "degraded"]
     service: str
     mongo: Literal["ok", "down", "skipped"] = "skipped"
+    edition: Literal["community", "hosted"] = "community"
 
 
 class Schedule(_StrictModel):
@@ -237,6 +240,14 @@ class TaskCreate(_StrictModel):
     assertions: list[AssertionSpec] = Field(default_factory=list, max_length=ASSERTION_MAX_COUNT)
     load: LoadSpec | None = None
     notify: NotifySpec = Field(default_factory=NotifySpec)
+    tags: list[PresetTag] = Field(default_factory=list, max_length=TAG_MAX_COUNT)
+
+    @model_validator(mode="after")
+    def unique_tags(self) -> Self:
+        """预设标签可选，但不能重复。"""
+        if len(set(self.tags)) != len(self.tags):
+            raise ValueError("预设标签不能重复")
+        return self
 
 
 class TaskPatch(_StrictModel):
@@ -249,6 +260,7 @@ class Task(_StrictModel):
     """持久化后的任务。"""
 
     id: str
+    owner_id: str | None = None
     name: str
     description: str
     enabled: bool
@@ -263,6 +275,7 @@ class Task(_StrictModel):
     assertions: list[AssertionSpec]
     load: LoadSpec | None
     notify: NotifySpec
+    tags: list[PresetTag] = Field(default_factory=list)
     next_run_at: datetime
     last_run_at: datetime | None = None
     last_outcome: Outcome | None = None
@@ -369,6 +382,7 @@ class Run(_StrictModel):
     """一次执行的完整记录。"""
 
     id: str
+    owner_id: str | None = None
     task_id: str
     task_name: str
     task_type: TaskType
@@ -397,6 +411,7 @@ class RunSummary(_StrictModel):
     """运行列表使用的轻量投影。"""
 
     id: str
+    owner_id: str | None = None
     task_id: str
     task_name: str
     task_type: TaskType
@@ -421,6 +436,7 @@ class Notification(_StrictModel):
     """应用内通知。外部通道的投递结果记在 delivery 上。"""
 
     id: str
+    owner_id: str | None = None
     task_id: str
     task_name: str
     run_id: str
@@ -467,10 +483,66 @@ class Page[T](_StrictModel):
     offset: int
 
 
+class User(_StrictModel):
+    """通过星梦 OAuth 登录的本地用户记录。"""
+
+    id: str
+    issuer: str
+    sub: str
+    uid: int | None = None
+    handle: str = ""
+    nickname: str = ""
+    avatar_url: str | None = None
+    email: str | None = None
+    email_verified: bool = False
+    vip_tier: str = "none"
+    is_vip: bool = False
+    is_admin: bool = False
+    disabled: bool = False
+    created_at: datetime
+    last_login_at: datetime
+
+
+class AdminUserSummary(_StrictModel):
+    """管理后台展示的用户及其资源统计。"""
+
+    user: User
+    task_count: int = 0
+    enabled_task_count: int = 0
+    run_count: int = 0
+
+
+class AdminUserPatch(_StrictModel):
+    """管理员更新用户的状态或管理员权限。"""
+
+    is_admin: bool | None = None
+    disabled: bool | None = None
+
+
+class AdminOverview(_StrictModel):
+    """管理后台全局统计。"""
+
+    total_users: int = 0
+    active_users: int = 0
+    admin_users: int = 0
+    disabled_users: int = 0
+    stats: Stats
+
+
+class AuthConfig(_StrictModel):
+    """前端启动时读取的认证模式配置。"""
+
+    auth_enabled: bool
+    oauth_configured: bool
+    edition: Literal["community", "hosted"]
+    login_url: str = "/api/auth/login"
+
+
 def summarize_run(run: Run) -> RunSummary:
     """从完整运行记录生成列表项。"""
     return RunSummary(
         id=run.id,
+        owner_id=run.owner_id,
         task_id=run.task_id,
         task_name=run.task_name,
         task_type=run.task_type,

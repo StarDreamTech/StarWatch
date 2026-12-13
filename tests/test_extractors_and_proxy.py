@@ -6,10 +6,13 @@ import pytest
 
 from starwatch_core.errors import ExtractError, PluginNotImplementedError, ProxyConfigError
 from starwatch_core.extractors import (
+    ai_extractor,
     css_extractor,
+    filter_extractor,
     html_with_absolute_links,
     jsonpath_extractor,
     markdown_extractor,
+    python_extractor,
     regex_extractor,
     xpath_extractor,
 )
@@ -80,3 +83,50 @@ async def test_proxy_providers() -> None:
     assert first.url != second.url
     with pytest.raises(PluginNotImplementedError):
         await pool_api_proxy.resolve({"endpoint": "http://pool.internal"})
+
+
+@pytest.mark.asyncio
+async def test_static_proxy_accepts_scheme_server_and_port() -> None:
+    """分项字段能组装出代理 URL，socks 视为 socks5。"""
+    static_proxy.validate({"scheme": "socks5", "server": "127.0.0.1", "port": 1080})
+    choice = await static_proxy.resolve(
+        {"type": "socks", "host": "[::1]", "port": "1080", "username": "user", "password": "p@ss"}
+    )
+    assert choice.url == "socks5://user:p%40ss@[::1]:1080"
+    assert choice.label == "socks5://***@[::1]:1080"
+    assert "p@ss" not in choice.label
+
+
+def test_filter_and_python_use_named_functions_only() -> None:
+    """过滤器和内置函数按固定名字清洗，拒绝任意代码。"""
+    html = "<style>hide</style><p>价格 12 元</p>"
+    rule = ExtractRule(name="正文", kind="filter", expression="strip_html|collapse_space|trim")
+    filter_extractor.validate(rule)
+    cleaned = filter_extractor.extract(html, rule)
+    assert cleaned == ["价格 12 元"]
+    assert "hide" not in cleaned[0]
+    first = python_extractor.extract(
+        "  甲  \n乙", ExtractRule(name="首行", kind="python", expression="first_line")
+    )
+    assert first == ["甲"]
+    with pytest.raises(ExtractError, match="只能"):
+        python_extractor.validate(ExtractRule(name="坏", kind="python", expression="os.system"))
+
+
+def test_model_clean_fails_without_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """没有清洗地址时，模型清洗明确失败。"""
+    monkeypatch.delenv("STARWATCH_AI_ENDPOINT", raising=False)
+    with pytest.raises(ExtractError, match="未启用"):
+        ai_extractor.extract("正文", ExtractRule(name="说明", kind="ai", expression="只要价格"))
+
+
+def test_static_proxy_rejects_unknown_scheme_and_incomplete_fields() -> None:
+    """未知协议和缺字段在保存前失败，错误只列出支持的协议名。"""
+    with pytest.raises(ProxyConfigError, match="socks5h"):
+        static_proxy.validate({"scheme": "other", "server": "127.0.0.1", "port": 1})
+    with pytest.raises(ProxyConfigError):
+        static_proxy.validate({"server": "127.0.0.1"})
+    with pytest.raises(ProxyConfigError, match="用户名"):
+        static_proxy.validate(
+            {"scheme": "https", "server": "proxy.example", "port": 443, "password": "secret"}
+        )

@@ -8,7 +8,16 @@ from uuid import uuid4
 
 from starwatch_core.constants import PROBLEM_OUTCOME_VALUES, STALE_LOCK_SECONDS
 from starwatch_core.cron import advance_next
-from starwatch_core.schemas import Notification, Outcome, Run, Snapshot, Stats, Task
+from starwatch_core.schemas import (
+    AdminUserSummary,
+    Notification,
+    Outcome,
+    Run,
+    Snapshot,
+    Stats,
+    Task,
+    User,
+)
 
 
 class MemoryRepository:
@@ -16,6 +25,7 @@ class MemoryRepository:
 
     def __init__(self) -> None:
         """创建空存储。"""
+        self._users: dict[str, User] = {}
         self._tasks: dict[str, Task] = {}
         self._runs: dict[str, Run] = {}
         self._snapshots: dict[str, Snapshot] = {}
@@ -31,6 +41,84 @@ class MemoryRepository:
     async def ping(self) -> bool:
         """内存存储始终可用。"""
         return True
+
+    async def upsert_user(self, user: User) -> User:
+        """创建或更新 OAuth 用户，保留已有的本地管理员/禁用标记与创建时间。"""
+        async with self._lock:
+            existing = self._users.get(user.id)
+            if existing is not None:
+                merged = user.model_copy(
+                    update={
+                        "is_admin": existing.is_admin or user.is_admin,
+                        "disabled": existing.disabled,
+                        "created_at": existing.created_at,
+                    }
+                )
+                self._users[user.id] = merged
+                return merged
+            self._users[user.id] = user
+            return user
+
+    async def get_user(self, user_id: str) -> User | None:
+        """按 id 读取用户。"""
+        async with self._lock:
+            return self._users.get(user_id)
+
+    async def list_users(
+        self,
+        *,
+        query: str | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[AdminUserSummary], int]:
+        """分页列出用户及其任务/运行统计。"""
+        async with self._lock:
+            matched = [u for u in self._users.values() if _user_matches(u, query)]
+            matched.sort(key=lambda u: u.last_login_at, reverse=True)
+            page = matched[offset : offset + limit]
+            summaries: list[AdminUserSummary] = []
+            for user in page:
+                user_tasks = [t for t in self._tasks.values() if t.owner_id == user.id]
+                run_count = sum(1 for r in self._runs.values() if r.owner_id == user.id)
+                summaries.append(
+                    AdminUserSummary(
+                        user=user,
+                        task_count=len(user_tasks),
+                        enabled_task_count=sum(1 for t in user_tasks if t.enabled),
+                        run_count=run_count,
+                    )
+                )
+            return summaries, len(matched)
+
+    async def update_user(
+        self,
+        user_id: str,
+        *,
+        is_admin: bool | None = None,
+        disabled: bool | None = None,
+    ) -> User | None:
+        """更新用户的管理员标记或禁用状态。"""
+        async with self._lock:
+            existing = self._users.get(user_id)
+            if existing is None:
+                return None
+            updates: dict[str, object] = {}
+            if is_admin is not None:
+                updates["is_admin"] = is_admin
+            if disabled is not None:
+                updates["disabled"] = disabled
+            updated = existing.model_copy(update=updates)
+            self._users[user_id] = updated
+            return updated
+
+    async def count_users(self) -> tuple[int, int, int, int]:
+        """返回 (total, active, admin, disabled) 用户计数。"""
+        async with self._lock:
+            users = list(self._users.values())
+            total = len(users)
+            disabled = sum(1 for u in users if u.disabled)
+            admin = sum(1 for u in users if u.is_admin)
+            return total, total - disabled, admin, disabled
 
     async def create_task(self, task: Task) -> Task:
         """保存新任务。"""
@@ -63,10 +151,16 @@ class MemoryRepository:
         query: str | None,
         limit: int,
         offset: int,
+        owner_id: str | None = None,
     ) -> tuple[list[Task], int]:
         """按创建时间倒序分页。"""
         async with self._lock:
-            items = [task for task in self._tasks.values() if _task_matches(task, task_type, query)]
+            items = [
+                task
+                for task in self._tasks.values()
+                if (owner_id is None or task.owner_id == owner_id)
+                and _task_matches(task, task_type, query)
+            ]
             items.sort(key=lambda task: task.created_at, reverse=True)
             return items[offset : offset + limit], len(items)
 
@@ -145,13 +239,15 @@ class MemoryRepository:
         outcome: str | None,
         limit: int,
         offset: int,
+        owner_id: str | None = None,
     ) -> tuple[list[Run], int]:
         """按开始时间倒序分页。"""
         async with self._lock:
             items = [
                 run
                 for run in self._runs.values()
-                if (task_id is None or run.task_id == task_id)
+                if (owner_id is None or run.owner_id == owner_id)
+                and (task_id is None or run.task_id == task_id)
                 and (outcome is None or run.outcome.value == outcome)
             ]
             items.sort(key=lambda run: run.started_at, reverse=True)
@@ -184,21 +280,29 @@ class MemoryRepository:
         limit: int,
         offset: int,
         unread_only: bool,
+        owner_id: str | None = None,
     ) -> tuple[list[Notification], int]:
         """按时间倒序列出通知。"""
         async with self._lock:
             items = [
-                item for item in self._notifications.values() if not unread_only or not item.read
+                item
+                for item in self._notifications.values()
+                if (owner_id is None or item.owner_id == owner_id)
+                and (not unread_only or not item.read)
             ]
             items.sort(key=lambda item: item.created_at, reverse=True)
             return items[offset : offset + limit], len(items)
 
-    async def mark_notifications_read(self, ids: list[str] | None) -> int:
+    async def mark_notifications_read(
+        self, ids: list[str] | None, *, owner_id: str | None = None
+    ) -> int:
         """标记已读。"""
         async with self._lock:
             changed = 0
             for item_id, item in list(self._notifications.items()):
                 if item.read:
+                    continue
+                if owner_id is not None and item.owner_id != owner_id:
                     continue
                 if ids is not None and item_id not in ids:
                     continue
@@ -206,11 +310,20 @@ class MemoryRepository:
                 changed += 1
             return changed
 
-    async def stats(self, day_start: datetime) -> Stats:
+    async def stats(self, day_start: datetime, *, owner_id: str | None = None) -> Stats:
         """扫描内存文档做总览计数。"""
         async with self._lock:
-            tasks = list(self._tasks.values())
-            runs = [run for run in self._runs.values() if run.started_at >= day_start]
+            tasks = [t for t in self._tasks.values() if owner_id is None or t.owner_id == owner_id]
+            runs = [
+                run
+                for run in self._runs.values()
+                if run.started_at >= day_start and (owner_id is None or run.owner_id == owner_id)
+            ]
+            unread = sum(
+                1
+                for item in self._notifications.values()
+                if not item.read and (owner_id is None or item.owner_id == owner_id)
+            )
             return Stats(
                 tasks=len(tasks),
                 enabled=sum(1 for task in tasks if task.enabled),
@@ -222,10 +335,16 @@ class MemoryRepository:
                 problems_today=sum(
                     1 for run in runs if run.outcome.value in PROBLEM_OUTCOME_VALUES
                 ),
-                unread_notifications=sum(
-                    1 for item in self._notifications.values() if not item.read
-                ),
+                unread_notifications=unread,
             )
+
+
+def _user_matches(user: User, query: str | None) -> bool:
+    """按昵称、handle、邮箱或 sub 搜索用户。"""
+    if not query:
+        return True
+    haystack = f"{user.nickname}\n{user.handle}\n{user.email or ''}\n{user.sub}".lower()
+    return query.lower() in haystack
 
 
 def _task_matches(task: Task, task_type: str | None, query: str | None) -> bool:

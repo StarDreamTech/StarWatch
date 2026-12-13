@@ -72,7 +72,16 @@ onMounted(async () => {
     <section class="card form-card">
       <h2>关于</h2>
       <p>星哨 StarWatch 0.1.0。调度器只负责时间和存储，抓取由独立的 fetcher 完成。</p>
-      <p class="hint">当前操作员是这台自托管实例的本地使用者，没有单独的登录账号。</p>
+      <p>
+        {{
+          health?.edition === 'hosted'
+            ? '当前是自己部署的托管服务。模型清洗和浏览器工具可以打开，未配置时仍会明确失败。'
+            : '当前是自托管。XPath、过滤器和内置函数可用。模型清洗和浏览器工具默认关闭。'
+        }}
+      </p>
+      <p class="hint">
+        当前操作员是这台自托管实例的本地使用者，没有单独的登录账号。这里不处理付款。
+      </p>
     </section>
   </ModulePageShell>
 </template>

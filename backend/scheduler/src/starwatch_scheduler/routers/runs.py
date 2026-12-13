@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from starwatch_core.constants import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from starwatch_core.diff import diff_snapshots
@@ -16,8 +16,10 @@ from starwatch_core.schemas import (
     Run,
     RunSummary,
     TaskType,
+    User,
     summarize_run,
 )
+from starwatch_scheduler.auth import owner_scope, require_user
 from starwatch_scheduler.repository import TaskRepository
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -32,6 +34,7 @@ def _repo(request: Request) -> TaskRepository:
 @router.get("", response_model=Page[RunSummary])
 async def list_runs(
     request: Request,
+    user: Annotated[User | None, Depends(require_user)],
     task_id: Annotated[str | None, Query()] = None,
     outcome: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
@@ -48,6 +51,7 @@ async def list_runs(
         outcome=outcome,
         limit=limit,
         offset=offset,
+        owner_id=owner_scope(request, user),
     )
     return Page(
         items=[summarize_run(item) for item in items],
@@ -58,10 +62,15 @@ async def list_runs(
 
 
 @router.get("/{run_id}", response_model=Run)
-async def get_run(run_id: str, request: Request) -> Run:
+async def get_run(
+    run_id: str,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> Run:
     """读取一条运行记录，包含正文、差异和压测汇总。"""
     run = await _repo(request).get_run(run_id)
-    if run is None:
+    scope = owner_scope(request, user)
+    if run is None or (scope is not None and run.owner_id != scope):
         raise NotFoundError("运行记录不存在")
     if run.previous is not None and run.diff is not None:
         return run.model_copy(update={"diff": diff_snapshots(run.previous, run.extracted)})
@@ -70,13 +79,21 @@ async def get_run(run_id: str, request: Request) -> Run:
 
 @router.get("/{run_id}/compare", response_model=DiffResult)
 async def compare_runs(
-    run_id: str, request: Request, before_id: Annotated[str, Query(min_length=1)]
+    run_id: str,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+    before_id: Annotated[str, Query(min_length=1)],
 ) -> DiffResult:
     """比较同一任务任意两次成功提取的内容，兼容历史运行记录。"""
     repo = _repo(request)
+    scope = owner_scope(request, user)
     after = await repo.get_run(run_id)
     before = await repo.get_run(before_id)
-    if before is None or after is None:
+    if (
+        before is None
+        or after is None
+        or (scope is not None and (before.owner_id != scope or after.owner_id != scope))
+    ):
         raise NotFoundError("用于对比的运行记录不存在")
     if before.task_id != after.task_id:
         raise StarWatchError("invalid_comparison", "只能对比同一任务的历史版本", status_code=422)

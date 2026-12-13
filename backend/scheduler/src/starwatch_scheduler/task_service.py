@@ -17,6 +17,7 @@ from starwatch_core.bootstrap import (
 from starwatch_core.cron import next_occurrence, parse_schedule, utcnow
 from starwatch_core.errors import NotFoundError, StarWatchError
 from starwatch_core.protocols import Extractor, ProxyProvider
+from starwatch_core.redaction import merge_preserved_secrets
 from starwatch_core.schemas import Schedule, Task, TaskCreate, TaskType
 from starwatch_scheduler.repository import TaskRepository
 
@@ -28,16 +29,19 @@ class TaskService:
         """绑定存储。"""
         self._repo = repo
 
-    async def create_task(self, body: TaskCreate) -> Task:
+    async def create_task(self, body: TaskCreate, *, owner_id: str | None = None) -> Task:
         """校验并创建任务。下一次运行时间从现在开始算。"""
         schedule = _validated_schedule(body)
         now = utcnow()
-        task = _new_task(body, schedule, now, str(uuid4()))
+        task = _new_task(body, schedule, now, str(uuid4()), owner_id=owner_id)
         return await self._repo.create_task(task)
 
-    async def replace_task(self, task_id: str, body: TaskCreate) -> Task:
+    async def replace_task(
+        self, task_id: str, body: TaskCreate, *, owner_id: str | None = None
+    ) -> Task:
         """替换配置。调度表达式没变时保留原来的下次运行时间。"""
-        existing = await self._require(task_id)
+        existing = await self._require(task_id, owner_id=owner_id)
+        body = merge_preserved_secrets(existing, body)
         schedule = _validated_schedule(body)
         now = utcnow()
         next_run = existing.next_run_at
@@ -62,24 +66,28 @@ class TaskService:
                 "assertions": body.assertions,
                 "load": body.load,
                 "notify": body.notify,
+                "tags": body.tags,
                 "next_run_at": next_run,
                 "updated_at": now,
             }
         )
         return await self._repo.save_task(task)
 
-    async def set_enabled(self, task_id: str, enabled: bool) -> Task:
+    async def set_enabled(
+        self, task_id: str, enabled: bool, *, owner_id: str | None = None
+    ) -> Task:
         """只切换启用状态。"""
-        existing = await self._require(task_id)
+        existing = await self._require(task_id, owner_id=owner_id)
         updated = existing.model_copy(update={"enabled": enabled, "updated_at": utcnow()})
         return await self._repo.save_task(updated)
 
-    async def get_task(self, task_id: str) -> Task:
-        """读取任务。不存在时抛出 NotFoundError。"""
-        return await self._require(task_id)
+    async def get_task(self, task_id: str, *, owner_id: str | None = None) -> Task:
+        """读取任务。不存在或不属于当前用户时抛出 NotFoundError。"""
+        return await self._require(task_id, owner_id=owner_id)
 
-    async def delete_task(self, task_id: str) -> None:
+    async def delete_task(self, task_id: str, *, owner_id: str | None = None) -> None:
         """删除任务。"""
+        await self._require(task_id, owner_id=owner_id)
         if not await self._repo.delete_task(task_id):
             raise NotFoundError("任务不存在")
 
@@ -90,17 +98,22 @@ class TaskService:
         query: str | None,
         limit: int,
         offset: int,
+        owner_id: str | None = None,
     ) -> tuple[list[Task], int]:
         """列出任务。"""
         _check_task_type(task_type)
         return await self._repo.list_tasks(
-            task_type=task_type, query=query, limit=limit, offset=offset
+            task_type=task_type,
+            query=query,
+            limit=limit,
+            offset=offset,
+            owner_id=owner_id,
         )
 
-    async def _require(self, task_id: str) -> Task:
-        """读取任务，缺失时抛 404。"""
+    async def _require(self, task_id: str, *, owner_id: str | None = None) -> Task:
+        """读取任务，缺失或无权访问时抛 404。"""
         task = await self._repo.get_task(task_id)
-        if task is None:
+        if task is None or (owner_id is not None and task.owner_id != owner_id):
             raise NotFoundError("任务不存在")
         return task
 
@@ -117,9 +130,9 @@ def _validated_schedule(body: TaskCreate) -> Schedule:
     names: list[str] = []
     for rule in body.extract_rules:
         allowed = {
-            "html": {"css", "xpath", "regex", "markdown"},
-            "json": {"jsonpath", "regex"},
-            "text": {"regex"},
+            "html": {"css", "xpath", "regex", "markdown", "filter", "python", "ai"},
+            "json": {"jsonpath", "regex", "filter", "python", "ai"},
+            "text": {"regex", "filter", "python", "ai"},
         }.get(body.target_type)
         if allowed is not None and rule.kind not in allowed:
             raise StarWatchError(
@@ -140,10 +153,18 @@ def _validated_schedule(body: TaskCreate) -> Schedule:
     return schedule
 
 
-def _new_task(body: TaskCreate, schedule: Schedule, now: datetime, task_id: str) -> Task:
+def _new_task(
+    body: TaskCreate,
+    schedule: Schedule,
+    now: datetime,
+    task_id: str,
+    *,
+    owner_id: str | None = None,
+) -> Task:
     """用已校验的调度组装新任务。"""
     return Task(
         id=task_id,
+        owner_id=owner_id,
         name=body.name,
         description=body.description,
         enabled=body.enabled,
@@ -158,6 +179,7 @@ def _new_task(body: TaskCreate, schedule: Schedule, now: datetime, task_id: str)
         assertions=body.assertions,
         load=body.load,
         notify=body.notify,
+        tags=body.tags,
         next_run_at=next_occurrence(schedule, now),
         created_at=now,
         updated_at=now,

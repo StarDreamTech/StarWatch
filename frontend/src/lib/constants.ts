@@ -63,14 +63,36 @@ export const SLOT_LABEL: Record<string, string> = {
 }
 
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const
-export const EXTRACTOR_KINDS = ['css', 'xpath', 'jsonpath', 'regex', 'markdown'] as const
+export const EXTRACTOR_KINDS = [
+  'css',
+  'xpath',
+  'jsonpath',
+  'regex',
+  'markdown',
+  'filter',
+  'python',
+  'ai',
+] as const
 export const EXTRACTOR_LABEL = {
   css: 'CSS 文本 / 属性',
   xpath: 'XPath 文本 / 属性',
   jsonpath: 'JSONPath 字段',
   regex: '正则表达式',
   markdown: 'HTML → Markdown',
+  filter: '过滤器',
+  python: '内置函数',
+  ai: '模型清洗（可选）',
 } as const
+export const CLEAN_FUNCTIONS = [
+  'strip_html',
+  'collapse_space',
+  'drop_empty_lines',
+  'first_line',
+  'trim',
+  'digits',
+  'lower',
+] as const
+export const PRESET_TAGS = ['标题', '正文', '价格', '库存', '公告', '链接', '版本', '状态'] as const
 export const ASSERTION_KINDS = [
   'status',
   'latency_ms',

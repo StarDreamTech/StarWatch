@@ -4,6 +4,7 @@ import type {
   ExtractorKind,
   ExtractRule,
   HttpMethod,
+  PresetTag,
   LoadSpec,
   NotifyCategory,
   ProxyConfig,
@@ -33,6 +34,9 @@ export interface AssertionDraft {
 }
 
 export type BodyMode = 'none' | 'json' | 'form' | 'raw'
+export const PROXY_SCHEMES = ['http', 'https', 'socks5', 'socks5h'] as const
+export type ProxyScheme = (typeof PROXY_SCHEMES)[number]
+export type ProxyInputMode = 'fields' | 'url'
 
 export interface TaskDraft {
   name: string
@@ -55,10 +59,17 @@ export interface TaskDraft {
   rawBody: string
   requester: string
   proxyProvider: string
+  proxyInputMode: ProxyInputMode
+  proxyScheme: ProxyScheme
+  proxyServer: string
+  proxyPort: string
+  proxyUsername: string
+  proxyPassword: string
   proxyUrl: string
   proxyUrls: string
   proxyEndpoint: string
   rules: RuleDraft[]
+  tags: PresetTag[]
   assertions: AssertionDraft[]
   concurrency: string
   qps: string
@@ -117,10 +128,11 @@ export function emptyDraft(taskType: TaskType): TaskDraft {
     rawBody: '',
     requester: 'httpx',
     proxyProvider: 'direct',
-    proxyUrl: '',
+    ...emptyProxyFields(),
     proxyUrls: '',
     proxyEndpoint: '',
     rules: taskType === 'page_change' ? [defaultRule('html')] : [],
+    tags: [],
     assertions: taskType === 'api_check' ? [{ kind: 'status', expected: '200', path: '' }] : [],
     concurrency: '2',
     qps: '',
@@ -171,9 +183,10 @@ export function draftFromTask(task: Task): TaskDraft {
     rawBody: request.raw_body ?? '',
     requester: task.requester.name,
     proxyProvider: task.proxy.provider,
-    proxyUrl: textParam(task.proxy.params, 'url'),
+    ...proxyFieldsFromParams(task.proxy.params),
     proxyUrls: listParam(task.proxy.params, 'urls'),
     proxyEndpoint: textParam(task.proxy.params, 'endpoint'),
+    tags: task.tags ?? [],
     rules: task.extract_rules.map((rule) => ({
       name: rule.name,
       kind: rule.kind,
@@ -320,6 +333,7 @@ export function payloadFromDraft(taskType: TaskType, draft: TaskDraft): DraftRes
       requester: { name: draft.requester, params: {} },
       proxy: proxy.config,
       extract_rules: rules.rules,
+      tags: draft.tags,
       assertions: assertions.assertions,
       load: load && 'spec' in load ? load.spec : null,
       notify: {
@@ -332,10 +346,104 @@ export function payloadFromDraft(taskType: TaskType, draft: TaskDraft): DraftRes
   }
 }
 
+function emptyProxyFields(): Pick<
+  TaskDraft,
+  | 'proxyInputMode'
+  | 'proxyScheme'
+  | 'proxyServer'
+  | 'proxyPort'
+  | 'proxyUsername'
+  | 'proxyPassword'
+  | 'proxyUrl'
+> {
+  return {
+    proxyInputMode: 'fields',
+    proxyScheme: 'http',
+    proxyServer: '',
+    proxyPort: '',
+    proxyUsername: '',
+    proxyPassword: '',
+    proxyUrl: '',
+  }
+}
+
+function isProxyScheme(value: string): value is ProxyScheme {
+  return PROXY_SCHEMES.some((scheme) => scheme === value)
+}
+
+function proxyFieldsFromParams(
+  params: Record<string, unknown>,
+): ReturnType<typeof emptyProxyFields> {
+  const proxyUrl = textParam(params, 'url')
+  const schemeText = (textParam(params, 'scheme') || textParam(params, 'type')).toLowerCase()
+  const normalized = schemeText === 'socks' ? 'socks5' : schemeText
+  const server = textParam(params, 'server') || textParam(params, 'host')
+  const portRaw = params.port
+  const port = typeof portRaw === 'number' || typeof portRaw === 'string' ? String(portRaw) : ''
+  if (server && port && isProxyScheme(normalized)) {
+    return {
+      proxyInputMode: 'fields',
+      proxyScheme: normalized,
+      proxyServer: server,
+      proxyPort: port,
+      proxyUsername: textParam(params, 'username'),
+      proxyPassword: textParam(params, 'password'),
+      proxyUrl,
+    }
+  }
+  const fromUrl = proxyUrl ? fieldsFromProxyUrl(proxyUrl) : null
+  if (fromUrl) return fromUrl
+  return { ...emptyProxyFields(), proxyInputMode: proxyUrl ? 'url' : 'fields', proxyUrl }
+}
+
+function fieldsFromProxyUrl(proxyUrl: string): ReturnType<typeof emptyProxyFields> | null {
+  let parsed: URL
+  try {
+    parsed = new URL(proxyUrl)
+  } catch {
+    return null
+  }
+  const scheme = parsed.protocol.replace(/:$/, '')
+  if (!isProxyScheme(scheme) || !parsed.hostname || parsed.port === '') return null
+  if ((parsed.pathname !== '' && parsed.pathname !== '/') || parsed.search || parsed.hash)
+    return null
+  try {
+    return {
+      proxyInputMode: 'fields',
+      proxyScheme: scheme,
+      proxyServer: parsed.hostname,
+      proxyPort: parsed.port,
+      proxyUsername: decodeURIComponent(parsed.username),
+      proxyPassword: decodeURIComponent(parsed.password),
+      proxyUrl,
+    }
+  } catch {
+    return null
+  }
+}
+
 function proxyConfig(draft: TaskDraft): { config: ProxyConfig } | { message: string } {
   if (draft.proxyProvider === 'static') {
-    if (!draft.proxyUrl.trim()) return { message: '静态代理需要填写 URL' }
-    return { config: { provider: 'static', params: { url: draft.proxyUrl.trim() } } }
+    if (draft.proxyInputMode === 'url') {
+      if (!draft.proxyUrl.trim()) return { message: '请填写代理 URL' }
+      return { config: { provider: 'static', params: { url: draft.proxyUrl.trim() } } }
+    }
+    const server = draft.proxyServer.trim()
+    if (!server) return { message: '请填写代理服务器' }
+    if (!/^\d+$/.test(draft.proxyPort.trim()))
+      return { message: '代理端口需要是 1 到 65535 的整数' }
+    const port = Number(draft.proxyPort.trim())
+    if (port < 1 || port > 65535) return { message: '代理端口需要是 1 到 65535 的整数' }
+    const username = draft.proxyUsername.trim()
+    if (draft.proxyPassword && !username) return { message: '填写密码时也要填写用户名' }
+    const params: Record<string, unknown> = {
+      scheme: draft.proxyScheme,
+      server,
+      port,
+    }
+    if (username) params.username = username
+    if (draft.proxyPassword) params.password = draft.proxyPassword
+    return { config: { provider: 'static', params } }
   }
   if (draft.proxyProvider === 'rotating') {
     const urls = draft.proxyUrls
@@ -388,11 +496,36 @@ function collectRules(
   return { rules }
 }
 
+const TEXT_CLEANERS: ExtractorKind[] = ['regex', 'filter', 'python', 'ai']
+
 export function extractorAllowed(targetType: TargetType, kind: ExtractorKind): boolean {
   if (targetType === 'auto') return true
   if (targetType === 'html') return kind !== 'jsonpath'
-  if (targetType === 'json') return kind === 'jsonpath' || kind === 'regex'
-  return kind === 'regex'
+  if (targetType === 'json') return kind === 'jsonpath' || TEXT_CLEANERS.includes(kind)
+  return TEXT_CLEANERS.includes(kind)
+}
+
+export const PRESET_RULES: Record<PresetTag, RuleDraft> = {
+  标题: { name: '标题', kind: 'css', expression: 'h1', attribute: '' },
+  正文: { name: '正文', kind: 'markdown', expression: 'article, main, body', attribute: '' },
+  价格: {
+    name: '价格',
+    kind: 'regex',
+    expression: '(?:¥|￥|\\$)\\s*\\d+(?:\\.\\d+)?',
+    attribute: '',
+  },
+  库存: { name: '库存', kind: 'regex', expression: '库存\\s*[:：]?\\s*\\d+', attribute: '' },
+  公告: { name: '公告', kind: 'css', expression: '.notice, .announcement', attribute: '' },
+  链接: { name: '链接', kind: 'css', expression: 'a', attribute: 'href' },
+  版本: { name: '版本', kind: 'regex', expression: 'v?\\d+\\.\\d+(?:\\.\\d+)?', attribute: '' },
+  状态: { name: '状态', kind: 'regex', expression: '状态\\s*[:：]?\\s*\\S+', attribute: '' },
+}
+
+export function expressionPlaceholder(kind: ExtractorKind): string {
+  if (kind === 'filter') return 'strip_html|collapse_space'
+  if (kind === 'python') return 'strip_html'
+  if (kind === 'ai') return '只保留价格和库存'
+  return '表达式'
 }
 
 export function defaultRule(targetType: TargetType): RuleDraft {

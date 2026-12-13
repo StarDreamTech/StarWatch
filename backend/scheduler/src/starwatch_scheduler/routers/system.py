@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from starwatch_core.bootstrap import plugin_catalog
 from starwatch_core.constants import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from starwatch_core.cron import utcnow
-from starwatch_core.schemas import Health, Notification, Page, PluginInfo, Stats
+from starwatch_core.schemas import Health, Notification, Page, PluginInfo, Stats, User
+from starwatch_scheduler.auth import owner_scope, require_user
 from starwatch_scheduler.documents import start_of_local_day
 from starwatch_scheduler.repository import TaskRepository
 
@@ -50,10 +51,58 @@ async def health(request: Request) -> Health | JSONResponse:
         status="ok" if storage_ok else "degraded",
         service="scheduler",
         mongo=mongo,
+        edition=settings.edition,
     )
     if not storage_ok:
         return JSONResponse(status_code=503, content=body.model_dump())
     return body
+
+
+class AgentTool(BaseModel):
+    """其他程序可以调用的一个接口。"""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    method: Literal["GET", "POST"]
+    path: str
+    summary: str
+
+
+_AGENT_TOOLS = (
+    AgentTool(name="list_tasks", method="GET", path="/api/tasks", summary="列出监控任务"),
+    AgentTool(name="create_task", method="POST", path="/api/tasks", summary="创建监控任务"),
+    AgentTool(
+        name="run_task",
+        method="POST",
+        path="/api/tasks/{id}/run",
+        summary="立即运行一次任务",
+    ),
+    AgentTool(name="get_run", method="GET", path="/api/runs/{id}", summary="读取一次运行结果"),
+    AgentTool(
+        name="import_request", method="POST", path="/api/debug/import", summary="解析 URL 或 cURL"
+    ),
+    AgentTool(
+        name="debug_request", method="POST", path="/api/debug/run", summary="多请求库各试跑一次"
+    ),
+    AgentTool(
+        name="export_request_code",
+        method="POST",
+        path="/api/debug/code",
+        summary="按当前请求导出 Python 代码",
+    ),
+    AgentTool(
+        name="list_plugins",
+        method="GET",
+        path="/api/plugins",
+        summary="查看请求、提取和代理槽位",
+    ),
+)
+
+
+@router.get("/tools", response_model=list[AgentTool])
+async def tools() -> list[AgentTool]:
+    """列出可供其他程序调用的接口。"""
+    return list(_AGENT_TOOLS)
 
 
 @router.get("/plugins", response_model=list[PluginInfo])
@@ -63,15 +112,22 @@ async def plugins() -> list[PluginInfo]:
 
 
 @router.get("/stats", response_model=Stats)
-async def stats(request: Request) -> Stats:
+async def stats(
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> Stats:
     """总览计数。自然日按配置的时区计算。"""
     settings = request.app.state.settings
-    return await _repo(request).stats(start_of_local_day(utcnow(), settings.app_timezone))
+    return await _repo(request).stats(
+        start_of_local_day(utcnow(), settings.app_timezone),
+        owner_id=owner_scope(request, user),
+    )
 
 
 @router.get("/notifications", response_model=Page[Notification])
 async def list_notifications(
     request: Request,
+    user: Annotated[User | None, Depends(require_user)],
     unread_only: Annotated[bool, Query()] = False,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -81,12 +137,19 @@ async def list_notifications(
         limit=limit,
         offset=offset,
         unread_only=unread_only,
+        owner_id=owner_scope(request, user),
     )
     return Page(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.post("/notifications/read", response_model=ReadResult)
-async def mark_read(body: ReadNotifications, request: Request) -> ReadResult:
+async def mark_read(
+    body: ReadNotifications,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> ReadResult:
     """把通知标为已读。"""
-    updated = await _repo(request).mark_notifications_read(body.ids)
+    updated = await _repo(request).mark_notifications_read(
+        body.ids, owner_id=owner_scope(request, user)
+    )
     return ReadResult(updated=updated)

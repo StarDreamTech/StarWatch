@@ -4,7 +4,8 @@ services:
     image: mongo:9.0.4
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
+    mem_limit: 1024m
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -19,13 +20,15 @@ services:
       context: .
       dockerfile: backend/fetcher/Dockerfile
     restart: unless-stopped
+    mem_limit: 1024m
     environment:
       FETCHER_HOST: 0.0.0.0
       FETCHER_PORT: "8081"
-      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
-      LOG_LEVEL: INFO
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      ALLOW_PRIVATE_NETWORKS: ${ALLOW_PRIVATE_NETWORKS:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     healthcheck:
       test:
         [
@@ -44,21 +47,34 @@ services:
       context: .
       dockerfile: backend/scheduler/Dockerfile
     restart: unless-stopped
+    mem_limit: 1024m
     environment:
       MONGODB_URI: mongodb://mongo:27017
-      MONGODB_DB: starwatch
+      MONGODB_DB: ${MONGODB_DB:-starwatch}
       REPOSITORY_BACKEND: mongo
+      EDITION: ${EDITION:-hosted}
       SCHEDULER_HOST: 0.0.0.0
       SCHEDULER_PORT: "8080"
       FETCHER_BASE_URL: http://fetcher:8081
-      FETCHER_TIMEOUT_SECONDS: "90"
-      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      FETCHER_TIMEOUT_SECONDS: ${FETCHER_TIMEOUT_SECONDS:-120}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      ALLOW_PRIVATE_NETWORKS: ${ALLOW_PRIVATE_NETWORKS:-false}
+      RUN_RETENTION_DAYS: ${RUN_RETENTION_DAYS:-30}
+      NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-30}
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      OAUTH_ISSUER: ${OAUTH_ISSUER:-https://api.stardreamfly.com}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
+      OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:5173/api/auth/callback}
+      OAUTH_SCOPES: ${OAUTH_SCOPES:-profile email vip}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      ADMIN_SUBS: ${ADMIN_SUBS:-}
       APP_TIMEZONE: Asia/Shanghai
-      LOG_LEVEL: INFO
-      RATE_LIMIT_REQUESTS: "120"
-      RATE_LIMIT_WINDOW_SECONDS: "60"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-120}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       mongo:
         condition: service_healthy

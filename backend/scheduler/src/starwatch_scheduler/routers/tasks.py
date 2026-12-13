@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from starwatch_core.constants import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
-from starwatch_core.schemas import Page, Run, Task, TaskCreate, TaskPatch
+from starwatch_core.redaction import redact_task
+from starwatch_core.schemas import Page, Run, Task, TaskCreate, TaskPatch, User
+from starwatch_scheduler.auth import owner_scope, require_user
 from starwatch_scheduler.config import SEARCH_MAX_LENGTH
 from starwatch_scheduler.executor import run_manual
 from starwatch_scheduler.task_service import TaskService
@@ -24,6 +26,7 @@ def _tasks(request: Request) -> TaskService:
 @router.get("", response_model=Page[Task])
 async def list_tasks(
     request: Request,
+    user: Annotated[User | None, Depends(require_user)],
     task_type: Annotated[str | None, Query()] = None,
     q: Annotated[str | None, Query(max_length=SEARCH_MAX_LENGTH)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
@@ -35,43 +38,79 @@ async def list_tasks(
         query=q,
         limit=limit,
         offset=offset,
+        owner_id=owner_scope(request, user),
     )
-    return Page(items=items, total=total, limit=limit, offset=offset)
+    return Page(
+        items=[redact_task(item) for item in items], total=total, limit=limit, offset=offset
+    )
 
 
 @router.post("", response_model=Task, status_code=201)
-async def create_task(body: TaskCreate, request: Request) -> Task:
+async def create_task(
+    body: TaskCreate,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> Task:
     """创建任务。"""
-    return await _tasks(request).create_task(body)
+    return redact_task(await _tasks(request).create_task(body, owner_id=owner_scope(request, user)))
 
 
 @router.get("/{task_id}", response_model=Task)
-async def get_task(task_id: str, request: Request) -> Task:
+async def get_task(
+    task_id: str,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> Task:
     """读取一个任务。"""
-    return await _tasks(request).get_task(task_id)
+    return redact_task(await _tasks(request).get_task(task_id, owner_id=owner_scope(request, user)))
 
 
 @router.put("/{task_id}", response_model=Task)
-async def replace_task(task_id: str, body: TaskCreate, request: Request) -> Task:
+async def replace_task(
+    task_id: str,
+    body: TaskCreate,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> Task:
     """整体替换任务配置。"""
-    return await _tasks(request).replace_task(task_id, body)
+    return redact_task(
+        await _tasks(request).replace_task(task_id, body, owner_id=owner_scope(request, user))
+    )
 
 
 @router.patch("/{task_id}", response_model=Task)
-async def patch_task(task_id: str, body: TaskPatch, request: Request) -> Task:
+async def patch_task(
+    task_id: str,
+    body: TaskPatch,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> Task:
     """切换任务启用状态。"""
-    return await _tasks(request).set_enabled(task_id, body.enabled)
+    return redact_task(
+        await _tasks(request).set_enabled(
+            task_id, body.enabled, owner_id=owner_scope(request, user)
+        )
+    )
 
 
 @router.delete("/{task_id}", status_code=204)
-async def delete_task(task_id: str, request: Request) -> None:
+async def delete_task(
+    task_id: str,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> None:
     """删除任务。历史运行记录会保留。"""
-    await _tasks(request).delete_task(task_id)
+    await _tasks(request).delete_task(task_id, owner_id=owner_scope(request, user))
 
 
 @router.post("/{task_id}/run", response_model=Run)
-async def run_task(task_id: str, request: Request) -> Run:
+async def run_task(
+    task_id: str,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> Run:
     """立即运行任务。压测会占用调度器的压测并发名额之外的这次手动调用。"""
+    await _tasks(request).get_task(task_id, owner_id=owner_scope(request, user))
     return await run_manual(
         task_id,
         repo=request.app.state.repo,

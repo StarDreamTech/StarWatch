@@ -1,19 +1,25 @@
-"""CSS、XPath、JSONPath、正则与 HTML 转 Markdown 提取器。"""
+"""CSS、XPath、JSONPath、正则、Markdown、过滤器、内置函数和可选模型清洗。"""
 
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Any
 
+import httpx
 from jsonpath_ng.ext import parse as parse_jsonpath
 from markdownify import markdownify
 from parsel import Selector
 
-from starwatch_core.constants import MAX_EXTRACT_MATCHES
+from starwatch_core.cleaners import CLEAN_FUNCTIONS, apply_clean_function
+from starwatch_core.constants import MAX_EXTRACT_MATCHES, MODEL_CLEAN_CHARS
 from starwatch_core.errors import ExtractError
 from starwatch_core.schemas import ExtractRule
-from starwatch_core.textutil import normalize_lines
+from starwatch_core.textutil import clip_text, normalize_lines
+
+_FUNCTION_LIST = "、".join(CLEAN_FUNCTIONS)
+_MODEL_TIMEOUT_SECONDS = 30.0
 
 _TEXT_XPATH = "/text()"
 _ATTR_XPATH = "/@"
@@ -160,6 +166,81 @@ class MarkdownExtractor:
         return normalize_lines(values)
 
 
+class FilterExtractor:
+    """按固定函数名依次清洗整段文本。"""
+
+    name = "filter"
+    description = "过滤器。expression 用 | 连接内置函数名，不执行任意代码。"
+    implemented = True
+
+    def validate(self, rule: ExtractRule) -> None:
+        """检查函数链。"""
+        _reject_attribute(rule)
+        _function_chain(rule.expression)
+
+    def extract(self, body: str, rule: ExtractRule) -> list[str]:
+        """依次套用函数，再按行返回。"""
+        text = body
+        for name in _function_chain(rule.expression):
+            text = apply_clean_function(name, text)
+        return normalize_lines(text.splitlines())[:MAX_EXTRACT_MATCHES]
+
+
+class PythonFunctionExtractor:
+    """调用一个内置 Python 函数。不执行调用方写的代码。"""
+
+    name = "python"
+    description = "内置 Python 函数。expression 填写一个固定函数名，不执行任意代码。"
+    implemented = True
+
+    def validate(self, rule: ExtractRule) -> None:
+        """只接受一个函数名。"""
+        _reject_attribute(rule)
+        _one_function(rule.expression)
+
+    def extract(self, body: str, rule: ExtractRule) -> list[str]:
+        """运行这一个函数。"""
+        text = apply_clean_function(_one_function(rule.expression), body)
+        return normalize_lines(text.splitlines())[:MAX_EXTRACT_MATCHES]
+
+
+class AiExtractor:
+    """可选的模型清洗。没有配置地址时明确失败，不假装成功。"""
+
+    name = "ai"
+    description = "可选的模型清洗。未配置清洗地址时会失败，请改用 XPath、过滤器或内置函数。"
+    implemented = True
+
+    def validate(self, rule: ExtractRule) -> None:
+        """只要求一段说明，保存时不访问外部服务。"""
+        _reject_attribute(rule)
+        if not rule.expression.strip():
+            raise ExtractError("模型清洗需要填写说明")
+
+    def extract(self, body: str, rule: ExtractRule) -> list[str]:
+        """把说明和正文发给配置的清洗地址。"""
+        endpoint = os.environ.get("STARWATCH_AI_ENDPOINT", "").strip()
+        if not endpoint:
+            raise ExtractError("模型清洗未启用。请改用 XPath、过滤器或内置函数。")
+        clipped, _truncated = clip_text(body, MODEL_CLEAN_CHARS)
+        headers = {"content-type": "application/json"}
+        token = os.environ.get("STARWATCH_AI_TOKEN", "").strip()
+        if token:
+            headers["authorization"] = f"Bearer {token}"
+        try:
+            response = httpx.post(
+                endpoint,
+                json={"instruction": rule.expression.strip(), "text": clipped},
+                headers=headers,
+                timeout=_MODEL_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ExtractError("模型清洗没有返回结果") from exc
+        return _model_values(payload)
+
+
 def html_with_absolute_links(body: str, base_url: str) -> str:
     """以最终响应地址及 HTML base 为基准，补全链接和懒加载图片地址。"""
     selector = Selector(text=body)
@@ -170,6 +251,41 @@ def html_with_absolute_links(body: str, base_url: str) -> str:
                 image.root.set("src", source)
     selector.root.make_links_absolute(base_url, resolve_base_href=True)
     return str(selector.get())
+
+
+def _reject_attribute(rule: ExtractRule) -> None:
+    """这些清洗方式不读取 HTML 属性。"""
+    if rule.attribute:
+        raise ExtractError("过滤器、内置函数和模型清洗不使用属性")
+
+
+def _function_chain(expression: str) -> list[str]:
+    """拆开用 | 连接的函数名。"""
+    names = [item.strip() for item in expression.split("|")]
+    if not names or any(not item for item in names):
+        raise ExtractError(f"过滤器需要内置函数：{_FUNCTION_LIST}")
+    for name in names:
+        if name not in CLEAN_FUNCTIONS:
+            raise ExtractError(f"未知函数 {name}。只能使用：{_FUNCTION_LIST}")
+    return names
+
+
+def _one_function(expression: str) -> str:
+    """读取单独一个函数名。"""
+    name = expression.strip()
+    if "|" in name or name not in CLEAN_FUNCTIONS:
+        raise ExtractError(f"内置函数只能填写一个名字：{_FUNCTION_LIST}")
+    return name
+
+
+def _model_values(payload: object) -> list[str]:
+    """读取模型清洗约定的 values 数组。"""
+    if not isinstance(payload, dict):
+        raise ExtractError('模型清洗需要返回 {"values": [...]}')
+    values = payload.get("values")
+    if not isinstance(values, list) or any(not isinstance(item, str) for item in values):
+        raise ExtractError('模型清洗需要返回 {"values": [...]}')
+    return normalize_lines(values)[:MAX_EXTRACT_MATCHES]
 
 
 def _stringify(value: Any) -> str:
@@ -184,6 +300,9 @@ xpath_extractor = XPathExtractor()
 jsonpath_extractor = JsonPathExtractor()
 regex_extractor = RegexExtractor()
 markdown_extractor = MarkdownExtractor()
+filter_extractor = FilterExtractor()
+python_extractor = PythonFunctionExtractor()
+ai_extractor = AiExtractor()
 
 
 def build_css() -> CssExtractor:
@@ -209,3 +328,18 @@ def build_regex() -> RegexExtractor:
 def build_markdown() -> MarkdownExtractor:
     """入口点工厂：HTML 转 Markdown 提取器。"""
     return markdown_extractor
+
+
+def build_filter() -> FilterExtractor:
+    """入口点工厂：过滤器。"""
+    return filter_extractor
+
+
+def build_python() -> PythonFunctionExtractor:
+    """入口点工厂：内置 Python 函数。"""
+    return python_extractor
+
+
+def build_ai() -> AiExtractor:
+    """入口点工厂：可选的模型清洗。"""
+    return ai_extractor

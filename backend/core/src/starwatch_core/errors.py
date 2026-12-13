@@ -115,3 +115,27 @@ class FetcherUnavailableError(StarWatchError):
     def __init__(self, message: str = "抓取器不可用") -> None:
         """创建抓取器不可用错误。"""
         super().__init__("fetcher_unavailable", message, status_code=502)
+
+
+class UnsafeUrlError(StarWatchError):
+    """出站 URL 指向受限内网或非法协议。"""
+
+    def __init__(self, message: str = "目标地址不允许访问") -> None:
+        """创建 SSRF 拦截错误。"""
+        super().__init__("ssrf_blocked", message, status_code=422)
+
+
+class UnauthorizedError(StarWatchError):
+    """未登录或会话已失效。"""
+
+    def __init__(self, message: str = "请先登录") -> None:
+        """创建 401 错误。"""
+        super().__init__("unauthorized", message, status_code=401)
+
+
+class ForbiddenError(StarWatchError):
+    """当前账号无权访问目标资源。"""
+
+    def __init__(self, message: str = "无权访问该资源") -> None:
+        """创建 403 错误。"""
+        super().__init__("forbidden", message, status_code=403)

@@ -4,15 +4,26 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from urllib.parse import urlparse
+from urllib.parse import quote, urlsplit
 
 from starwatch_core.classify import ProxyChoice
 from starwatch_core.constants import PROXY_SCHEMES
 from starwatch_core.errors import PluginNotImplementedError, ProxyConfigError
 
+_SCHEME_ALIASES = {
+    "http": "http",
+    "https": "https",
+    "socks": "socks5",
+    "socks5": "socks5",
+    "socks5h": "socks5h",
+}
+_SUPPORTED_PROXY_TEXT = "http、https、socks5 或 socks5h"
+_MIN_PORT = 1
+_MAX_PORT = 65535
+
 
 def parse_proxy_url(value: object) -> str:
-    """校验 http、https 或 socks5 代理 URL。
+    """校验 http、https、socks5 或 socks5h 代理 URL。
 
     Args:
         value: 调用方传入的代理地址。
@@ -26,10 +37,51 @@ def parse_proxy_url(value: object) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ProxyConfigError("代理地址不能为空")
     text = value.strip()
-    parsed = urlparse(text)
+    parsed = urlsplit(text)
     if parsed.scheme not in PROXY_SCHEMES or not parsed.hostname:
-        raise ProxyConfigError("代理地址需要是 http、https 或 socks5 URL")
+        raise ProxyConfigError(f"代理地址需要是 {_SUPPORTED_PROXY_TEXT} URL")
+    if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+        raise ProxyConfigError("代理地址只包含协议、主机和端口")
     return text
+
+
+def proxy_url_from_params(params: Mapping[str, object]) -> str:
+    """从 url，或从 scheme、server、port 组装代理地址。
+
+    ``socks`` 按 ``socks5`` 处理。有非空 ``url`` 时忽略分项字段。
+
+    Args:
+        params: 代理参数。
+
+    Returns:
+        可交给请求器的代理 URL。
+
+    Raises:
+        ProxyConfigError: 字段缺失或协议不受支持。
+    """
+    raw_url = params.get("url")
+    if isinstance(raw_url, str) and raw_url.strip():
+        return parse_proxy_url(raw_url)
+    return _url_from_fields(params)
+
+
+def redact_proxy_url(url: str) -> str:
+    """隐藏代理 URL 里的用户名和密码。
+
+    Args:
+        url: 已通过校验的代理地址。
+
+    Returns:
+        不含账号的展示地址。没有账号时原样返回。
+    """
+    parts = urlsplit(url)
+    if parts.username is None and parts.password is None:
+        return url
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    port = f":{parts.port}" if parts.port is not None else ""
+    return f"{parts.scheme}://***@{host}{port}"
 
 
 class DirectProxy:
@@ -53,24 +105,24 @@ class StaticProxy:
     """每次都使用同一个代理 URL。"""
 
     name = "static"
-    description = "静态代理。参数 url 支持 http、https 和 socks5。"
+    description = "固定代理。协议为 http、https、socks5、socks5h，可填 url 或分项字段。"
     implemented = True
 
     def validate(self, params: Mapping[str, object]) -> None:
-        """保存任务前检查 url。"""
-        parse_proxy_url(params.get("url"))
+        """保存任务前检查代理字段。"""
+        proxy_url_from_params(params)
 
     async def resolve(self, params: Mapping[str, object]) -> ProxyChoice:
-        """返回配置的代理。"""
-        url = parse_proxy_url(params.get("url"))
-        return ProxyChoice(url=url, label=url)
+        """返回配置的代理。展示标签不含账号。"""
+        url = proxy_url_from_params(params)
+        return ProxyChoice(url=url, label=redact_proxy_url(url))
 
 
 class RotatingProxy:
     """在调用方提供的地址列表里轮询。每个进程维护自己的游标。"""
 
     name = "rotating"
-    description = "轮询代理列表。参数 urls 是代理 URL 数组。"
+    description = "轮流使用代理列表。每个 URL 的协议为 http、https、socks5 或 socks5h。"
     implemented = True
 
     def __init__(self) -> None:
@@ -89,7 +141,7 @@ class RotatingProxy:
             index = self._cursors.get(urls, 0)
             choice = urls[index % len(urls)]
             self._cursors[urls] = index + 1
-        return ProxyChoice(url=choice, label=choice)
+        return ProxyChoice(url=choice, label=redact_proxy_url(choice))
 
 
 class PoolApiProxy:
@@ -122,6 +174,72 @@ def _proxy_list(params: Mapping[str, object]) -> tuple[str, ...]:
     if not isinstance(raw, list) or not raw:
         raise ProxyConfigError("轮询代理需要非空的 urls 列表")
     return tuple(parse_proxy_url(item) for item in raw)
+
+
+def _url_from_fields(params: Mapping[str, object]) -> str:
+    """用分项字段组装代理 URL。"""
+    scheme = _scheme(params.get("scheme", params.get("type")))
+    host = _host(params.get("server", params.get("host")))
+    port = _port(params.get("port"))
+    username = _credential(params.get("username"), "用户名")
+    password = _credential(params.get("password"), "密码")
+    if password and not username:
+        raise ProxyConfigError("填写密码时也要填写用户名")
+    auth = ""
+    if username:
+        auth = quote(username, safe="")
+        if password:
+            auth = f"{auth}:{quote(password, safe='')}"
+        auth = f"{auth}@"
+    return f"{scheme}://{auth}{host}:{port}"
+
+
+def _scheme(value: object) -> str:
+    """把协议名规范成请求器认识的写法。"""
+    if not isinstance(value, str) or not value.strip():
+        raise ProxyConfigError(f"协议需要是 {_SUPPORTED_PROXY_TEXT}")
+    scheme = _SCHEME_ALIASES.get(value.strip().lower())
+    if scheme is None:
+        raise ProxyConfigError(f"协议需要是 {_SUPPORTED_PROXY_TEXT}")
+    return scheme
+
+
+def _host(value: object) -> str:
+    """整理服务器地址，IPv6 补上方括号。"""
+    if not isinstance(value, str):
+        raise ProxyConfigError("服务器地址不能为空")
+    host = value.strip()
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1].strip()
+    if not host or any(character.isspace() for character in host):
+        raise ProxyConfigError("服务器地址不能为空")
+    if ":" in host:
+        return f"[{host}]"
+    return host
+
+
+def _port(value: object) -> int:
+    """读取 1 到 65535 的端口。"""
+    if isinstance(value, bool):
+        raise ProxyConfigError("端口需要是 1 到 65535 的整数")
+    if isinstance(value, str) and value.strip().isdigit():
+        number = int(value.strip())
+    elif isinstance(value, int):
+        number = value
+    else:
+        raise ProxyConfigError("端口需要是 1 到 65535 的整数")
+    if not _MIN_PORT <= number <= _MAX_PORT:
+        raise ProxyConfigError("端口需要是 1 到 65535 的整数")
+    return number
+
+
+def _credential(value: object, label: str) -> str:
+    """读取可选的用户名或密码。"""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ProxyConfigError(f"{label}需要是字符串")
+    return value.strip() if label == "用户名" else value
 
 
 direct_proxy = DirectProxy()

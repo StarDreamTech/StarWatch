@@ -8,12 +8,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel
 
-from starwatch_core.schemas import Notification, Run, Snapshot, Task
+from starwatch_core.schemas import Notification, Run, Snapshot, Task, User
 
 TASK_DATES = ("next_run_at", "last_run_at", "created_at", "updated_at")
 RUN_DATES = ("started_at", "finished_at", "created_at")
 NOTE_DATES = ("created_at",)
 SNAPSHOT_DATES = ("updated_at",)
+USER_DATES = ("created_at", "last_login_at")
 
 
 def dump_task(task: Task) -> dict[str, Any]:
@@ -55,6 +56,16 @@ def dump_snapshot(snapshot: Snapshot) -> dict[str, Any]:
 def load_snapshot(document: dict[str, Any]) -> Snapshot:
     """从文档恢复快照。"""
     return Snapshot.model_validate(_load_payload(document))
+
+
+def dump_user(user: User) -> dict[str, Any]:
+    """把用户写成文档。_id 与 id 相同。"""
+    return _dump(user, USER_DATES)
+
+
+def load_user(document: dict[str, Any]) -> User:
+    """从文档恢复用户。"""
+    return User.model_validate(_load_payload(document))
 
 
 def start_of_local_day(now: datetime, timezone_name: str) -> datetime:
