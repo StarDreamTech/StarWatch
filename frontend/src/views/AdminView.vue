@@ -169,7 +169,7 @@ onMounted(() => void loadAll())
         />
       </section>
 
-      <section class="panel" style="margin-top: 16px">
+      <section class="card form-card">
         <div
           style="
             display: flex;
@@ -177,18 +177,18 @@ onMounted(() => void loadAll())
             align-items: center;
             justify-content: space-between;
             gap: 10px;
-            margin-bottom: 12px;
           "
         >
           <h2 style="margin: 0; font-size: 15px">用户列表（共 {{ totalUsers }} 人）</h2>
           <form style="display: flex; gap: 8px" @submit.prevent="loadAll">
             <input
               v-model="query"
+              class="control"
               type="search"
               placeholder="搜索昵称 / handle / 邮箱 / sub"
               style="min-width: 240px"
             />
-            <button class="btn" type="submit">
+            <button class="btn-ghost" type="submit">
               <Search :size="14" />
               搜索
             </button>
@@ -203,7 +203,7 @@ onMounted(() => void loadAll())
           accent="rose"
         />
         <div v-else class="table-wrap">
-          <table class="table">
+          <table class="data-table">
             <thead>
               <tr>
                 <th>用户</th>
@@ -219,25 +219,40 @@ onMounted(() => void loadAll())
               <tr v-for="row in users" :key="row.user.id">
                 <td>
                   <strong>{{ row.user.nickname }}</strong>
-                  <span v-if="row.user.is_admin" class="badge" style="margin-left: 6px">管理员</span>
+                  <span
+                    v-if="row.user.is_admin"
+                    class="badge"
+                    data-tone="rose"
+                    style="margin-left: 6px"
+                    >管理员</span
+                  >
                   <div class="hint">@{{ row.user.handle || row.user.sub }}</div>
                 </td>
                 <td>
                   <div>{{ row.user.email || '—' }}</div>
-                  <div class="hint">{{ row.user.is_vip ? row.user.vip_tier : '普通用户' }}</div>
+                  <div class="hint">
+                    <span v-if="row.user.is_vip" class="badge" data-tone="violet">{{
+                      row.user.vip_tier
+                    }}</span>
+                    <span v-else>普通用户</span>
+                  </div>
                 </td>
                 <td>{{ row.enabled_task_count }} / {{ row.task_count }}</td>
                 <td>{{ row.run_count }}</td>
                 <td>{{ formatDateTime(row.user.last_login_at) }}</td>
                 <td>
-                  <span class="badge">{{ row.user.disabled ? '已禁用' : '正常' }}</span>
+                  <span class="badge" :data-tone="row.user.disabled ? 'rose' : 'emerald'">{{
+                    row.user.disabled ? '已禁用' : '正常'
+                  }}</span>
                 </td>
                 <td>
-                  <div style="display: flex; gap: 6px; flex-wrap: wrap">
-                    <button class="btn" type="button" @click="inspectUser(row)">查看任务</button>
+                  <div class="row-actions" style="flex-wrap: wrap">
+                    <button class="btn-ghost" type="button" @click="inspectUser(row)">
+                      查看任务
+                    </button>
                     <button
                       v-if="row.user.id !== auth.user?.id"
-                      class="btn"
+                      class="btn-ghost"
                       type="button"
                       :disabled="busyUserId === row.user.id"
                       @click="toggleAdmin(row)"
@@ -248,7 +263,7 @@ onMounted(() => void loadAll())
                     </button>
                     <button
                       v-if="row.user.id !== auth.user?.id"
-                      class="btn"
+                      class="btn-ghost"
                       type="button"
                       :disabled="busyUserId === row.user.id"
                       @click="toggleDisabled(row)"
@@ -265,7 +280,7 @@ onMounted(() => void loadAll())
         </div>
       </section>
 
-      <section v-if="selected" class="panel" style="margin-top: 16px">
+      <section v-if="selected" class="card form-card">
         <div
           style="
             display: flex;

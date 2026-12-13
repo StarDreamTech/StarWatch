@@ -16,7 +16,7 @@ interface PendingConfirm extends ConfirmRequest {
 }
 
 export const useUiStore = defineStore('ui', () => {
-  const theme = ref<ThemeName>('light')
+  const theme = ref<ThemeName>('dark')
   const drawerOpen = ref(false)
   const submenuCollapsed = ref(false)
   const notice = ref<string | null>(null)
@@ -32,7 +32,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function hydrateTheme() {
-    applyTheme(localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light')
+    applyTheme(localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark')
   }
 
   function toggleTheme() {

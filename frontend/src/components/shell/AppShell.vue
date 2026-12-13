@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { LogIn, Star } from '@lucide/vue'
+import { Star } from '@lucide/vue'
 import { onMounted, onUnmounted } from 'vue'
-import { RouterView } from 'vue-router'
+import { RouterView, useRoute } from 'vue-router'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
 import IconRail from '@/components/shell/IconRail.vue'
 import MobileDrawer from '@/components/shell/MobileDrawer.vue'
@@ -11,7 +11,9 @@ import { LIST_POLL_MS } from '@/lib/constants'
 import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore } from '@/stores/catalog'
 import { useUiStore } from '@/stores/ui'
+import LandingView from '@/views/LandingView.vue'
 
+const route = useRoute()
 const ui = useUiStore()
 const catalog = useCatalogStore()
 const auth = useAuthStore()
@@ -42,38 +44,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-if="!auth.ready" class="shell" style="align-items: center; justify-content: center">
-    <p class="hint">正在加载星哨…</p>
+  <div v-if="!auth.ready" class="sw-boot">
+    <div class="sw-boot-mark">
+      <Star :size="22" />
+    </div>
+    <p class="hint">正在同步星哨轨道遥测…</p>
   </div>
-  <div
-    v-else-if="auth.needsLogin"
-    class="shell"
-    style="align-items: center; justify-content: center; padding: 24px"
-  >
-    <section class="panel" style="max-width: 420px; width: 100%; text-align: center; padding: 32px">
-      <div
-        class="brand-mark"
-        style="width: 44px; height: 44px; margin: 0 auto 14px; border-radius: 12px"
-      >
-        <Star :size="22" />
-      </div>
-      <h1 style="margin: 0 0 8px; font-size: 20px">星哨 StarWatch</h1>
-      <p class="hint" style="margin: 0 0 20px">
-        请使用星梦启航账号登录以管理你的定时监控任务与运行记录。
-      </p>
-      <p v-if="auth.error" class="flash" style="margin-bottom: 16px">{{ auth.error }}</p>
-      <button
-        class="btn primary"
-        type="button"
-        style="width: 100%; justify-content: center"
-        :disabled="!auth.oauthConfigured"
-        @click="auth.login()"
-      >
-        <LogIn :size="16" />
-        {{ auth.oauthConfigured ? '使用星梦启航账号登录' : '尚未配置星梦 OAuth' }}
-      </button>
-    </section>
-  </div>
+  <LandingView v-else-if="auth.needsLogin || route.meta.fullscreen" />
   <div v-else class="shell">
     <TopBar />
     <div class="shell-body">
@@ -88,3 +65,35 @@ onUnmounted(() => {
     <ConfirmDialog />
   </div>
 </template>
+
+<style scoped>
+.sw-boot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 100vh;
+  background: #040814;
+  color: #e2e8f0;
+}
+
+.sw-boot-mark {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #06b6d4, #3b82f6, #8b5cf6);
+  color: #fff;
+  box-shadow: 0 0 28px rgb(6 182 212 / 55%);
+  animation: boot-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes boot-pulse {
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 40px rgb(34 211 238 / 80%);
+  }
+}
+</style>

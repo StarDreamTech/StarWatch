@@ -1,5 +1,17 @@
 <script setup lang="ts">
-import { Bell, LogIn, LogOut, Menu, Moon, Search, ShieldCheck, Star, Sun, UserRound } from '@lucide/vue'
+import {
+  Bell,
+  LogIn,
+  LogOut,
+  Menu,
+  Moon,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Sun,
+  UserRound,
+} from '@lucide/vue'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, withQuery } from '@/lib/client'
@@ -140,6 +152,15 @@ onUnmounted(() => {
         </button>
       </div>
     </div>
+    <RouterLink
+      class="btn-ghost desktop-only"
+      to="/welcome"
+      title="查看产品介绍、架构原理与定价"
+      style="height: 32px; padding: 0 10px; font-size: 12.5px"
+    >
+      <Sparkles :size="14" style="color: var(--sw-cyan)" />
+      <span>介绍与定价</span>
+    </RouterLink>
     <div class="bell">
       <button class="icon-btn" type="button" aria-label="通知" @click.stop="loadNotices">
         <Bell :size="18" />
@@ -199,6 +220,10 @@ onUnmounted(() => {
           <Moon v-else :size="16" />
           {{ ui.theme === 'dark' ? '切换为浅色' : '切换为深色' }}
         </button>
+        <RouterLink to="/welcome" @click="ui.menuOpen = false">
+          <Sparkles :size="16" />
+          产品介绍与定价
+        </RouterLink>
         <RouterLink to="/settings" @click="ui.menuOpen = false">打开设置</RouterLink>
         <button
           v-if="auth.user"

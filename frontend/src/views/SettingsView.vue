@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { Moon, Sun } from '@lucide/vue'
+import { Moon, Sparkles, Sun } from '@lucide/vue'
 import { onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
 import { ApiError, apiBase, fetchHealth } from '@/lib/client'
 import { moduleById } from '@/lib/navigation'
+import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type { Health } from '@/types/api'
 
 const ui = useUiStore()
+const auth = useAuthStore()
 const health = ref<Health | null>(null)
 const error = ref('')
 const current = moduleById('settings')
@@ -80,8 +83,18 @@ onMounted(async () => {
         }}
       </p>
       <p class="hint">
-        当前操作员是这台自托管实例的本地使用者，没有单独的登录账号。这里不处理付款。
+        {{
+          auth.user
+            ? `当前已通过星梦启航 OAuth 登录：${auth.user.nickname}（${auth.user.is_vip ? auth.user.vip_tier : '标准用户'}），任务与通知按账号独立隔离。`
+            : '当前处于本地自托管免登模式，可通过环境变量开启星梦 OAuth 2.0 多用户认证。'
+        }}
       </p>
+      <div class="toolbar">
+        <RouterLink class="btn-ghost" to="/welcome">
+          <Sparkles :size="15" />
+          查看星哨架构原理与定价介绍页
+        </RouterLink>
+      </div>
     </section>
   </ModulePageShell>
 </template>
