@@ -322,3 +322,47 @@ def test_stardream_oauth_isolation_and_admin_dashboard() -> None:
             admin.patch(f"/api/admin/users/{bob_uid}", json={"disabled": True}).status_code == 200
         )
         assert bob.get("/api/tasks").status_code == 403
+
+
+def test_sdt_session_sso_cookie_auto_login() -> None:
+    """复用 .stardreamfly.com 根域 sdt_session Cookie 时无需再次走 OAuth 跳转。"""
+    repo = MemoryRepository()
+    settings = Settings(
+        repository_backend="memory",
+        scheduler_enabled=False,
+        auth_enabled=True,
+        oauth_issuer="https://api.stardreamfly.com",
+        oauth_client_id="sd_app_test",
+        admin_subs="12",
+    )
+    app = create_app(settings, repo=repo, fetcher=_FakeFetcher())
+    app.state.oauth_transport = httpx.MockTransport(
+        lambda req: (
+            httpx.Response(
+                200,
+                json={
+                    "user": {
+                        "id": 12,
+                        "handle": "cpython666_bbsSb",
+                        "nickname": "芭芭雅鲁",
+                        "avatar_url": "https://oss.stardreamfly.com/avatar.png",
+                        "role": "admin",
+                        "vip_tier": "pro_vip",
+                    }
+                },
+            )
+            if req.url.path == "/v1/me"
+            and "sdt_session=live_root_tok" in req.headers.get("cookie", "")
+            else httpx.Response(401)
+        )
+    )
+    with TestClient(app) as client:
+        client.cookies.set("sdt_session", "live_root_tok")
+        me = client.get("/api/auth/me")
+        assert me.status_code == 200
+        data = me.json()
+        assert data["sub"] == "12"
+        assert data["nickname"] == "芭芭雅鲁"
+        assert data["is_admin"] is True
+        assert data["is_vip"] is True
+        assert client.get("/api/admin/overview").status_code == 200

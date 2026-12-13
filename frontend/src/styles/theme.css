@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *, [data-theme='dark'], [data-theme='dark'] *));
 
 :root {
   --sw-cyan: #06b6d4;
@@ -41,7 +41,8 @@
   color-scheme: light;
 }
 
-.dark {
+.dark,
+[data-theme='dark'] {
   --sw-canvas: #060b16;
   --sw-panel: #0d1526;
   --sw-panel-elevated: #111c33;
@@ -114,18 +115,42 @@
 }
 
 html,
-body,
-#app {
-  height: 100%;
+body {
+  min-height: 100%;
 }
 
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
   margin: 0;
   background: var(--sw-canvas);
   color: var(--sw-ink);
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.5;
+}
+
+#app {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sdt-top-shell {
+  position: sticky;
+  top: 0;
+  z-index: 55;
+  flex: none;
+  border-bottom: 1px solid var(--sw-border);
+  background: var(--sw-glass);
+  backdrop-filter: blur(16px);
+}
+
+.sdt-top-shell .sdt-bar {
+  max-width: 1480px;
+  padding: 8px 18px;
 }
 
 button,
@@ -151,8 +176,10 @@ button {
 
 .shell {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100dvh - 53px);
+  min-height: 520px;
   background: var(--sw-canvas);
 }
 
@@ -241,19 +268,30 @@ button {
 .search {
   position: relative;
   flex: 1;
-  max-width: 460px;
+  max-width: 440px;
   margin-left: auto;
 }
 
 .search input {
-  padding-left: 34px;
+  width: 100%;
+  height: 34px;
+  padding: 0 14px 0 36px;
+  border: 1px solid var(--sw-border);
+  border-radius: 999px;
+  background: var(--sw-panel);
+  font-size: 13px;
+  transition:
+    border-color 180ms var(--sw-ease),
+    box-shadow 180ms var(--sw-ease);
 }
 
 .search-icon {
   position: absolute;
-  top: 9px;
-  left: 10px;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
   color: var(--sw-faint);
+  pointer-events: none;
 }
 
 .popover {
@@ -590,7 +628,7 @@ button {
 }
 .stat-grid,
 .stats-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
 }
 .card-grid {
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -641,6 +679,9 @@ button {
   border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
+}
+.stat-card > div {
+  min-width: 0;
 }
 .stat-label {
   margin: 0;
@@ -764,13 +805,12 @@ button {
 .control,
 .field input,
 .field select,
-.field textarea,
-.search input {
+.field textarea {
   width: 100%;
   border: 1px solid var(--sw-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--sw-panel);
-  padding: 6px 9px;
+  padding: 6px 10px;
 }
 .field textarea {
   min-height: 96px;

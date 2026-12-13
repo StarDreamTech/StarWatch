@@ -9,8 +9,8 @@ import {
   List,
   Plus,
   ScrollText,
-  Settings,
   ShieldCheck,
+  Sparkles,
 } from '@lucide/vue'
 import type { Component } from 'vue'
 import type { TaskType } from '@/types/api'
@@ -25,6 +25,7 @@ export type ModuleId =
   | 'plugins'
   | 'runs'
   | 'admin'
+  | 'welcome'
   | 'settings'
 
 export type Accent = 'cyan' | 'blue' | 'emerald' | 'amber' | 'rose' | 'violet' | 'orange' | 'indigo'
@@ -160,14 +161,14 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    id: 'settings',
-    name: '设置',
-    en: 'Settings',
+    id: 'welcome',
+    name: '原理与方案',
+    en: 'Guide',
     accent: 'indigo',
-    to: '/settings',
-    icon: Settings,
+    to: '/welcome',
+    icon: Sparkles,
     children: [
-      { name: '外观与连接', description: '主题和调度器状态', to: '/settings', icon: Settings },
+      { name: '架构原理与定价', description: '五阶引擎、交互沙盘与版本方案', to: '/welcome', icon: Sparkles },
     ],
   },
 ]

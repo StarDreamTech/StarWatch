@@ -384,7 +384,7 @@ onUnmounted(() => {
   font-weight: 850;
   line-height: 1.16;
   letter-spacing: -0.025em;
-  color: #f8fafc;
+  color: var(--lp-ink, #f8fafc);
 }
 
 .lp-gradient-text {
@@ -405,7 +405,7 @@ onUnmounted(() => {
 .lp-subtitle {
   margin: 0 0 26px;
   max-width: 590px;
-  color: #94a3b8;
+  color: var(--lp-muted, #94a3b8);
   font-size: 16px;
   line-height: 1.72;
 }
@@ -467,10 +467,10 @@ onUnmounted(() => {
   height: 48px;
   padding: 0 20px;
   border-radius: 12px;
-  border: 1px solid rgb(148 163 184 / 26%);
-  background: rgb(15 23 42 / 65%);
+  border: 1px solid var(--lp-border, rgb(148 163 184 / 26%));
+  background: var(--lp-surface, rgb(15 23 42 / 65%));
   backdrop-filter: blur(12px);
-  color: #e2e8f0;
+  color: var(--lp-ink, #e2e8f0);
   font-size: 15px;
   font-weight: 600;
   transition:
@@ -490,14 +490,14 @@ onUnmounted(() => {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   padding-top: 22px;
-  border-top: 1px solid rgb(148 163 184 / 14%);
+  border-top: 1px solid var(--lp-border, rgb(148 163 184 / 14%));
 }
 
 .lp-metric-item strong {
   display: block;
   font-size: 22px;
   font-weight: 800;
-  color: #f1f5f9;
+  color: var(--lp-ink, #f1f5f9);
   font-variant-numeric: tabular-nums;
 }
 

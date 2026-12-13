@@ -21,11 +21,10 @@ const router = createRouter({
       name: 'welcome',
       component: () => import('@/views/LandingView.vue'),
       meta: {
-        title: '产品介绍与定价',
+        title: '原理与方案',
         description: '星哨轨道级定时监控、架构原理与定价方案。',
-        module: 'overview',
-        crumbs: ['产品介绍'],
-        fullscreen: true,
+        module: 'welcome',
+        crumbs: ['原理与方案'],
       },
     },
     {

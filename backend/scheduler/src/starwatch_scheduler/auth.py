@@ -23,9 +23,12 @@ from starwatch_scheduler.repository import TaskRepository
 logger = logging.getLogger(__name__)
 
 SESSION_COOKIE = "sw_session"
+SDT_SSO_COOKIE = "sdt_session"
 OAUTH_TX_COOKIE = "sw_oauth_tx"
 OAUTH_TX_TTL_SECONDS = 600
 _OAUTH_HTTP_TIMEOUT = 15.0
+_SSO_CACHE_TTL_SECONDS = 60.0
+_sso_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 def generate_pkce_pair() -> tuple[str, str]:
@@ -85,16 +88,21 @@ def build_user_from_userinfo(
     userinfo: dict[str, Any],
     settings: Settings,
 ) -> User:
-    """把星梦 OAuth /oauth2/userinfo 响应转换为本地 User 模型。"""
-    sub = str(userinfo.get("sub") or userinfo.get("uid") or "").strip()
+    """把星梦 OAuth /oauth2/userinfo 或 SSO /v1/me 响应转换为本地 User 模型。"""
+    sub = str(userinfo.get("sub") or userinfo.get("uid") or userinfo.get("id") or "").strip()
     if not sub:
         raise StarWatchError("oauth_invalid_userinfo", "星梦账号信息缺少 sub", status_code=502)
     issuer = settings.oauth_issuer.rstrip("/")
-    uid_raw = userinfo.get("uid")
+    uid_raw = userinfo.get("uid") if userinfo.get("uid") is not None else userinfo.get("id")
     uid = int(uid_raw) if isinstance(uid_raw, int) else None
     upstream_role = str(userinfo.get("role") or "").strip().lower()
     is_admin = sub in settings.admin_sub_set or (
         settings.oauth_trust_upstream_admin_role and upstream_role == "admin"
+    )
+    vip_tier = str(userinfo.get("vip_tier") or "none")
+    is_vip = bool(userinfo.get("is_vip", False)) or vip_tier not in {"", "none"}
+    email_verified = bool(
+        userinfo.get("email_verified", False) or userinfo.get("email_verified_at")
     )
     now = utcnow()
     return User(
@@ -106,9 +114,9 @@ def build_user_from_userinfo(
         nickname=str(userinfo.get("nickname") or userinfo.get("handle") or f"用户 {sub}"),
         avatar_url=str(userinfo["avatar_url"]) if userinfo.get("avatar_url") else None,
         email=str(userinfo["email"]) if userinfo.get("email") else None,
-        email_verified=bool(userinfo.get("email_verified", False)),
-        vip_tier=str(userinfo.get("vip_tier") or "none"),
-        is_vip=bool(userinfo.get("is_vip", False)),
+        email_verified=email_verified,
+        vip_tier=vip_tier,
+        is_vip=is_vip,
         is_admin=is_admin,
         disabled=False,
         created_at=now,
@@ -177,8 +185,57 @@ async def exchange_code_and_fetch_userinfo(
         ) from exc
 
 
+async def _resolve_sdt_sso_user(request: Request, sdt_token: str) -> User | None:
+    """复用 *.stardreamfly.com 根域 sdt_session Cookie 实现全站单点免登。"""
+    settings: Settings = request.app.state.settings
+    issuer = settings.oauth_issuer.rstrip("/")
+    if not issuer:
+        return None
+    cache_key = hashlib.sha256(sdt_token.encode("utf-8")).hexdigest()
+    now_ts = time.time()
+    cached = _sso_cache.get(cache_key)
+    userinfo: dict[str, Any] | None = None
+    if cached is not None and cached[0] > now_ts:
+        userinfo = cached[1]
+    else:
+        transport = getattr(request.app.state, "oauth_transport", None)
+        kwargs: dict[str, Any] = {"timeout": 8.0, "trust_env": False}
+        if transport is not None:
+            kwargs["transport"] = transport
+        try:
+            async with httpx.AsyncClient(**kwargs) as client:
+                resp = await client.get(
+                    f"{issuer}/v1/me",
+                    cookies={SDT_SSO_COOKIE: sdt_token},
+                )
+            if resp.status_code != 200:
+                _sso_cache.pop(cache_key, None)
+                return None
+            payload = resp.json()
+            raw_user = payload.get("user") if isinstance(payload, dict) else None
+            if not isinstance(raw_user, dict):
+                return None
+            userinfo = raw_user
+            if len(_sso_cache) > 512:
+                _sso_cache.clear()
+            _sso_cache[cache_key] = (now_ts + _SSO_CACHE_TTL_SECONDS, userinfo)
+        except httpx.HTTPError, ValueError:
+            return None
+    candidate = build_user_from_userinfo(userinfo, settings)
+    repo: TaskRepository = request.app.state.repo
+    user = await repo.upsert_user(candidate)
+    if user.disabled:
+        raise ForbiddenError("该账号已被管理员禁用")
+    return user
+
+
 async def get_optional_user(request: Request) -> User | None:
-    """从会话 Cookie 解析当前登录用户；未登录返回 None，禁用用户抛 403。"""
+    """优先解析 .stardreamfly.com 统一 SSO 会话，其次回退本地 OAuth 会话 Cookie。"""
+    sdt_token = request.cookies.get(SDT_SSO_COOKIE)
+    if sdt_token:
+        sso_user = await _resolve_sdt_sso_user(request, sdt_token)
+        if sso_user is not None:
+            return sso_user
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         return None

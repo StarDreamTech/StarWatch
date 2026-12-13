@@ -3,21 +3,89 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="星哨 StarWatch：可自托管的定时监控平台" />
-    <title>星哨 StarWatch</title>
+    <meta
+      name="description"
+      content="星哨 StarWatch：星梦科技打造的字段级网页定时监控、接口探活断言、多指纹请求调试与短时压测平台。"
+    />
+    <title>星哨 StarWatch · 字段级定时监控与请求调试平台</title>
+    <link rel="preconnect" href="https://api.stardreamfly.com" crossorigin />
+    <link rel="preconnect" href="https://stardreamfly.com" crossorigin />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="https://stardreamfly.com/css/auth.css?v=15" />
+    <link rel="stylesheet" href="https://stardreamfly.com/nav/sdt-nav.css?v=20261203" />
     <script>
-      try {
-        if (localStorage.getItem('starwatch.theme') !== 'light') {
-          document.documentElement.classList.add('dark')
+      (function () {
+        var t = null,
+          m = document.cookie.match(/(?:^|; )sdt-theme=(light|dark)/);
+        if (m) t = m[1];
+        if (!t) {
+          try {
+            var s = localStorage.getItem('sdt-theme') || localStorage.getItem('starwatch.theme');
+            if (s === 'light' || s === 'dark') t = s;
+          } catch (e) {}
         }
-      } catch (error) {
-        document.documentElement.classList.add('dark')
-      }
+        if (!t) t = matchMedia('(prefers-color-scheme:light)').matches ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', t);
+        document.documentElement.classList.toggle('dark', t === 'dark');
+        if (location.hostname.endsWith('stardreamfly.com')) {
+          document.cookie =
+            'sdt-theme=' +
+            t +
+            '; Domain=.stardreamfly.com; Path=/; Max-Age=31536000; SameSite=Lax; Secure';
+        }
+        try {
+          localStorage.setItem('sdt-theme', t);
+        } catch (e) {}
+      })();
     </script>
   </head>
   <body>
+    <div class="sdt-top-shell">
+      <header class="sdt-bar">
+        <nav class="sdt-links" aria-label="星梦产品矩阵">
+          <a data-sdt="start" href="https://stardreamfly.com/">星梦启航</a>
+          <a data-sdt="ai" href="https://ai.stardreamfly.com/">星门 AI</a>
+          <a data-sdt="blog" href="https://stardreamfly.com/blog/">技术博客</a>
+          <a data-sdt="learn" href="https://learnspider.stardreamfly.com/">爬虫百战成神</a>
+          <a data-sdt="lock" href="https://lock.stardreamfly.com/">星锁 Cloud</a>
+          <a data-sdt="watch" class="is-current" aria-current="page" href="/">
+            <span class="sdt-nav-ico" aria-hidden="true" style="color: #22d3ee">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 12l6.2-6.2" />
+              </svg>
+            </span>
+            星哨监控
+          </a>
+          <a data-sdt="tech" href="https://tech.stardreamfly.com/">星梦科技</a>
+          <a data-sdt="more" href="https://stardreamfly.com/more/support">+更多</a>
+        </nav>
+        <div class="nav-links sdt-tools">
+          <button
+            type="button"
+            class="sky-toggle"
+            id="theme-btn"
+            aria-label="切换深色/浅色主题"
+            title="切换白昼/星空主题"
+          >
+            <span class="sky-clouds"></span>
+            <span class="sky-stars"><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="sky-orb"></span>
+          </button>
+        </div>
+      </header>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
+    <script defer src="https://stardreamfly.com/nav/sdt-theme.js?v=20261213"></script>
+    <script defer src="https://stardreamfly.com/js/auth.js?v=27"></script>
   </body>
 </html>

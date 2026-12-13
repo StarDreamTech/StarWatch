@@ -128,18 +128,18 @@ const faqs = [
 
 <template>
   <div class="lp-root">
-    <!-- Sticky Futuristic Header -->
-    <header class="lp-nav">
-      <div class="lp-nav-inner">
-        <a class="lp-brand" href="#top" @click.prevent="scrollToId('top')">
-          <span class="lp-brand-mark"><Star :size="17" /></span>
+    <!-- Floating Section Anchor Bar (below unified .sdt-bar) -->
+    <div class="lp-subbar">
+      <div class="lp-subbar-inner">
+        <div class="lp-brand">
+          <span class="lp-brand-mark"><Star :size="15" /></span>
           <span class="lp-brand-text">
             <strong>星哨 StarWatch</strong>
             <small>ORBITAL MONITOR</small>
           </span>
-        </a>
+        </div>
 
-        <nav class="lp-nav-links" aria-label="介绍导航">
+        <nav class="lp-nav-links" aria-label="介绍章节导航">
           <a href="#principle" @click.prevent="scrollToId('principle')">架构原理</a>
           <a href="#sandbox" @click.prevent="scrollToId('sandbox')">实时沙盘</a>
           <a href="#features" @click.prevent="scrollToId('features')">核心能力</a>
@@ -154,20 +154,22 @@ const faqs = [
           </a>
         </nav>
 
-        <div class="lp-nav-actions">
-          <button
-            class="lp-nav-cta"
-            type="button"
-            :disabled="!canEnterConsole && !auth.oauthConfigured"
-            @click="handlePrimaryAction"
-          >
-            <Radar v-if="canEnterConsole" :size="15" />
-            <LogIn v-else :size="15" />
-            <span>{{ canEnterConsole ? '返回控制台' : '星梦账号登录' }}</span>
-          </button>
-        </div>
+        <button
+          v-if="!canEnterConsole"
+          class="lp-nav-cta"
+          type="button"
+          :disabled="!auth.oauthConfigured"
+          @click="handlePrimaryAction"
+        >
+          <LogIn :size="14" />
+          <span>立即开启监控</span>
+        </button>
+        <button v-else class="lp-nav-cta" type="button" @click="handlePrimaryAction">
+          <Radar :size="14" />
+          <span>工作台总览</span>
+        </button>
       </div>
-    </header>
+    </div>
 
     <main id="top">
       <!-- Section 1: Hero + Canvas Starfield + Orbital Radar -->
@@ -430,32 +432,52 @@ const faqs = [
 
 <style scoped>
 .lp-root {
-  min-height: 100vh;
+  --lp-bg: #040814;
+  --lp-card: rgb(11 19 37 / 88%);
+  --lp-card-featured: linear-gradient(165deg, rgb(12 29 56 / 95%), rgb(9 16 34 / 96%));
+  --lp-surface: rgb(15 23 42 / 78%);
+  --lp-surface-deep: rgb(2 6 23 / 62%);
+  --lp-ink: #f8fafc;
+  --lp-ink-2: #cbd5e1;
+  --lp-muted: #94a3b8;
+  --lp-border: rgb(148 163 184 / 16%);
+  min-height: 100%;
+  border-radius: 14px;
   background:
-    radial-gradient(ellipse 75% 42% at 50% -8%, rgb(6 182 212 / 20%), transparent 68%),
-    radial-gradient(ellipse 50% 35% at 88% 18%, rgb(99 102 241 / 16%), transparent 65%),
-    #040814;
-  color: #e2e8f0;
+    radial-gradient(ellipse 75% 42% at 50% -8%, rgb(6 182 212 / 18%), transparent 68%),
+    radial-gradient(ellipse 50% 35% at 88% 18%, rgb(99 102 241 / 14%), transparent 65%),
+    var(--lp-bg);
+  color: var(--lp-ink-2);
   overflow-x: hidden;
+  transition: background-color 280ms ease, color 280ms ease;
 }
 
-/* Sticky Navbar */
-.lp-nav {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  border-bottom: 1px solid rgb(148 163 184 / 14%);
-  background: rgb(4 8 20 / 76%);
-  backdrop-filter: blur(18px);
+:global([data-theme='light']) .lp-root {
+  --lp-bg: #f4f7fc;
+  --lp-card: rgb(255 255 255 / 92%);
+  --lp-card-featured: linear-gradient(165deg, #ffffff, #eff8ff);
+  --lp-surface: rgb(241 245 249 / 92%);
+  --lp-surface-deep: rgb(241 245 249 / 90%);
+  --lp-ink: #0f172a;
+  --lp-ink-2: #334155;
+  --lp-muted: #64748b;
+  --lp-border: rgb(15 23 42 / 10%);
 }
 
-.lp-nav-inner {
+/* Subbar */
+.lp-subbar {
+  border-bottom: 1px solid var(--lp-border);
+  background: color-mix(in srgb, var(--lp-bg) 78%, transparent);
+  backdrop-filter: blur(14px);
+}
+
+.lp-subbar-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   max-width: 1220px;
-  height: 64px;
+  height: 52px;
   margin: 0 auto;
   padding: 0 24px;
 }
@@ -463,8 +485,8 @@ const faqs = [
 .lp-brand {
   display: inline-flex;
   align-items: center;
-  gap: 11px;
-  color: #f8fafc;
+  gap: 10px;
+  color: var(--lp-ink);
   text-decoration: none;
 }
 
@@ -569,13 +591,13 @@ const faqs = [
   margin: 14px 0 12px;
   font-size: clamp(24px, 3vw, 36px);
   font-weight: 800;
-  color: #f8fafc;
+  color: var(--lp-ink);
   letter-spacing: -0.02em;
 }
 
 .lp-sec-head p {
   margin: 0;
-  color: #94a3b8;
+  color: var(--lp-muted);
   font-size: 15px;
   line-height: 1.7;
 }
@@ -594,14 +616,15 @@ const faqs = [
   overflow: hidden;
   padding: 24px;
   border-radius: 18px;
-  border: 1px solid rgb(148 163 184 / 15%);
+  border: 1px solid var(--lp-border);
   background:
     radial-gradient(
       320px circle at var(--mx) var(--my),
       rgb(34 211 238 / 13%),
       transparent 70%
     ),
-    rgb(11 19 37 / 86%);
+    var(--lp-card);
+  box-shadow: 0 8px 28px rgb(15 23 42 / 6%);
   transition:
     transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 240ms ease,
@@ -610,8 +633,8 @@ const faqs = [
 
 .lp-bento-card:hover {
   transform: translateY(-4px);
-  border-color: rgb(34 211 238 / 42%);
-  box-shadow: 0 18px 42px rgb(0 0 0 / 42%);
+  border-color: rgb(34 211 238 / 45%);
+  box-shadow: 0 18px 42px rgb(6 182 212 / 14%);
 }
 
 .lp-bento-top {
@@ -643,12 +666,12 @@ const faqs = [
 .lp-bento-card h3 {
   margin: 0 0 10px;
   font-size: 17px;
-  color: #f8fafc;
+  color: var(--lp-ink);
 }
 
 .lp-bento-card p {
   margin: 0;
-  color: #94a3b8;
+  color: var(--lp-muted);
   font-size: 13.5px;
   line-height: 1.7;
 }
@@ -656,8 +679,7 @@ const faqs = [
 /* Pricing */
 .lp-pricing-sec {
   background:
-    radial-gradient(ellipse 65% 45% at 50% 25%, rgb(37 99 235 / 14%), transparent 70%),
-    linear-gradient(180deg, transparent, rgb(9 16 33 / 85%), transparent);
+    radial-gradient(ellipse 65% 45% at 50% 25%, rgb(37 99 235 / 10%), transparent 70%);
 }
 
 .lp-billing-toggle {
@@ -666,8 +688,8 @@ const faqs = [
   margin-top: 24px;
   padding: 4px;
   border-radius: 999px;
-  border: 1px solid rgb(148 163 184 / 20%);
-  background: rgb(15 23 42 / 80%);
+  border: 1px solid var(--lp-border);
+  background: var(--lp-surface);
 }
 
 .lp-billing-toggle button {
@@ -679,7 +701,7 @@ const faqs = [
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #94a3b8;
+  color: var(--lp-muted);
   font-size: 13px;
   font-weight: 650;
   transition: all 180ms ease;
@@ -695,7 +717,7 @@ const faqs = [
   padding: 1px 7px;
   border-radius: 999px;
   background: rgb(16 185 129 / 22%);
-  color: #6ee7b7;
+  color: #10b981;
   font-style: normal;
   font-size: 11px;
 }
@@ -713,22 +735,23 @@ const faqs = [
   flex-direction: column;
   padding: 28px 26px;
   border-radius: 22px;
-  border: 1px solid rgb(148 163 184 / 18%);
-  background: rgb(11 19 36 / 90%);
+  border: 1px solid var(--lp-border);
+  background: var(--lp-card);
+  box-shadow: 0 10px 30px rgb(15 23 42 / 6%);
   transition: transform 240ms ease, border-color 240ms ease;
 }
 
 .lp-price-card:hover {
   transform: translateY(-4px);
-  border-color: rgb(56 189 248 / 40%);
+  border-color: rgb(56 189 248 / 45%);
 }
 
 .lp-price-card.featured {
-  border: 1.5px solid #22d3ee;
-  background: linear-gradient(165deg, rgb(12 29 56 / 95%), rgb(9 16 34 / 96%));
+  border: 1.5px solid #06b6d4;
+  background: var(--lp-card-featured);
   box-shadow:
-    0 24px 60px rgb(0 0 0 / 50%),
-    0 0 42px rgb(6 182 212 / 22%);
+    0 20px 50px rgb(6 182 212 / 16%),
+    0 0 36px rgb(6 182 212 / 16%);
 }
 
 .lp-beam-badge {
@@ -766,12 +789,12 @@ const faqs = [
 .lp-price-head h3 {
   margin: 8px 0 8px;
   font-size: 22px;
-  color: #f8fafc;
+  color: var(--lp-ink);
 }
 
 .lp-price-head p {
   margin: 0;
-  color: #94a3b8;
+  color: var(--lp-muted);
   font-size: 13.5px;
   line-height: 1.6;
   min-height: 42px;
@@ -780,20 +803,20 @@ const faqs = [
 .lp-price-num {
   margin: 22px 0;
   padding: 16px 0;
-  border-top: 1px solid rgb(148 163 184 / 14%);
-  border-bottom: 1px solid rgb(148 163 184 / 14%);
+  border-top: 1px solid var(--lp-border);
+  border-bottom: 1px solid var(--lp-border);
 }
 
 .lp-price-num strong {
   font-size: 38px;
   font-weight: 850;
-  color: #f8fafc;
+  color: var(--lp-ink);
   font-variant-numeric: tabular-nums;
 }
 
 .lp-price-num span {
   margin-left: 6px;
-  color: #94a3b8;
+  color: var(--lp-muted);
   font-size: 12.5px;
 }
 
@@ -805,7 +828,7 @@ const faqs = [
   display: flex;
   flex-direction: column;
   gap: 11px;
-  color: #cbd5e1;
+  color: var(--lp-ink-2);
   font-size: 13.5px;
 }
 
@@ -848,9 +871,9 @@ const faqs = [
 }
 
 .lp-tier-btn.ghost {
-  border: 1px solid rgb(148 163 184 / 24%);
-  background: rgb(15 23 42 / 75%);
-  color: #e2e8f0;
+  border: 1px solid var(--lp-border);
+  background: var(--lp-surface);
+  color: var(--lp-ink);
 }
 
 .lp-tier-btn.ghost:hover {
@@ -863,8 +886,8 @@ const faqs = [
   margin-top: 36px;
   overflow-x: auto;
   border-radius: 18px;
-  border: 1px solid rgb(148 163 184 / 16%);
-  background: rgb(10 17 34 / 88%);
+  border: 1px solid var(--lp-border);
+  background: var(--lp-card);
 }
 
 .lp-matrix {
@@ -877,26 +900,29 @@ const faqs = [
 .lp-matrix td {
   padding: 13px 16px;
   text-align: left;
-  border-bottom: 1px solid rgb(148 163 184 / 12%);
+  border-bottom: 1px solid var(--lp-border);
 }
 
 .lp-matrix th {
-  color: #f8fafc;
+  color: var(--lp-ink);
   font-weight: 750;
-  background: rgb(2 6 23 / 55%);
+  background: var(--lp-surface-deep);
 }
 
 .lp-matrix td:first-child {
-  color: #cbd5e1;
+  color: var(--lp-ink-2);
   font-weight: 600;
 }
 
 .lp-matrix td {
-  color: #94a3b8;
+  color: var(--lp-muted);
 }
 
 .lp-matrix .hi {
-  background: rgb(6 182 212 / 7%);
+  background: rgb(6 182 212 / 9%);
+  color: #0891b2;
+}
+:global([data-theme='dark']) .lp-matrix .hi {
   color: #67e8f9;
 }
 
@@ -913,8 +939,8 @@ const faqs = [
 
 .lp-faq-item {
   border-radius: 14px;
-  border: 1px solid rgb(148 163 184 / 16%);
-  background: rgb(11 19 36 / 86%);
+  border: 1px solid var(--lp-border);
+  background: var(--lp-card);
   transition: border-color 200ms ease;
 }
 
@@ -931,7 +957,7 @@ const faqs = [
   padding: 18px 20px;
   border: 0;
   background: transparent;
-  color: #f1f5f9;
+  color: var(--lp-ink);
   font-size: 15px;
   font-weight: 650;
   text-align: left;
@@ -939,7 +965,7 @@ const faqs = [
 
 .lp-faq-chevron {
   flex: none;
-  color: #38bdf8;
+  color: #06b6d4;
   transition: transform 200ms ease;
 }
 
@@ -950,7 +976,7 @@ const faqs = [
 .lp-faq-a {
   margin: 0;
   padding: 0 20px 18px;
-  color: #94a3b8;
+  color: var(--lp-muted);
   font-size: 14px;
   line-height: 1.75;
 }
@@ -965,22 +991,22 @@ const faqs = [
   border-radius: 24px;
   border: 1px solid rgb(56 189 248 / 32%);
   background:
-    radial-gradient(circle at 50% 0%, rgb(6 182 212 / 24%), transparent 68%),
-    linear-gradient(145deg, rgb(12 24 48 / 94%), rgb(7 13 27 / 96%));
+    radial-gradient(circle at 50% 0%, rgb(6 182 212 / 18%), transparent 68%),
+    var(--lp-card);
   text-align: center;
-  box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
+  box-shadow: 0 18px 46px rgb(15 23 42 / 12%);
 }
 
 .lp-final-box h2 {
   margin: 0 0 12px;
   font-size: clamp(22px, 2.8vw, 32px);
-  color: #f8fafc;
+  color: var(--lp-ink);
 }
 
 .lp-final-box p {
   margin: 0 auto 26px;
   max-width: 620px;
-  color: #94a3b8;
+  color: var(--lp-muted);
 }
 
 .lp-final-btns {
@@ -1018,9 +1044,9 @@ const faqs = [
   height: 46px;
   padding: 0 20px;
   border-radius: 12px;
-  border: 1px solid rgb(148 163 184 / 26%);
-  background: rgb(15 23 42 / 70%);
-  color: #e2e8f0;
+  border: 1px solid var(--lp-border);
+  background: var(--lp-surface);
+  color: var(--lp-ink);
   font-size: 14.5px;
   font-weight: 600;
   text-decoration: none;
@@ -1033,9 +1059,9 @@ const faqs = [
 }
 
 .lp-footer {
-  border-top: 1px solid rgb(148 163 184 / 12%);
+  border-top: 1px solid var(--lp-border);
   padding: 24px 0 32px;
-  background: rgb(2 5 14 / 85%);
+  background: var(--lp-surface-deep);
 }
 
 .lp-footer-inner {
@@ -1044,7 +1070,7 @@ const faqs = [
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  color: #64748b;
+  color: var(--lp-muted);
   font-size: 13px;
 }
 
@@ -1055,7 +1081,7 @@ const faqs = [
 }
 
 .lp-footer-brand strong {
-  color: #cbd5e1;
+  color: var(--lp-ink);
 }
 
 .lp-footer-links {
