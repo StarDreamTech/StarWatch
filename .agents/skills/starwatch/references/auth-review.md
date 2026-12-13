@@ -19,6 +19,11 @@
 
 - `uv run ruff check .`、`uv run ruff format --check .`、`uv run mypy`、`uv run pytest`（65 项全通过，含 OAuth PKCE/多用户隔离/管理后台/SSRF/凭据脱敏/非阻塞调度测试）。
 - 前端 `npm run lint`、`npm run typecheck`、`npm run build` 全通过。
-- 待上线前由管理员在 `https://api.stardreamfly.com/admin` 创建星哨 OAuth 应用并配置正式回调域名与 `SESSION_SECRET` / `ADMIN_SUBS`。
+## 线上部署与验收（2026-12-13）
+
+- **公网入口**：`https://watch.stardreamfly.com`（由 RackNerd `198.84.126.197` Caddy `/etc/caddy/sites/40-watch.caddy` 终止 `*.stardreamfly.com` HTTPS，经受限密钥反向 SSH 隧道 `starwatch-tunnel.service` 转发至腾讯云 4H4G `127.0.0.1:5173`）。
+- **计算与存储**：腾讯云 4H4G（`43.142.87.248`）`/opt/starwatch`，4 容器运行（`mongo:9.0.4` 512M/0.25G WT、`fetcher` 512M、`scheduler` 512M、`frontend` 128M），宿主机仅绑定 `127.0.0.1`，不对外暴露明文端口；构建使用腾讯云内网 PyPI/npm 镜像（`Dockerfile.cn` + `docker-compose.override.yml`）。
+- **OAuth 应用**：已在星梦 `stardream.oauth_clients` 注册 `sd_app_starwatch_official`（`id=5`、Confidential、回调 `https://watch.stardreamfly.com/api/auth/callback`），`ADMIN_SUBS=3,12`，本机私密凭据存 `ai-server-ops/.private/tencent-4h4g-20261102/starwatch-oauth.json`（`0600`）。
+- **线上实测**：`/health` 200（`mongo: ok, edition: hosted`）、`/api/auth/config` 200（`auth_enabled: true, oauth_configured: true`）、匿名 `/api/tasks` 与 `/api/admin/overview` 均返回 401、`/api/auth/login` 返回 302 跳转 `api.stardreamfly.com/oauth2/authorize` 且 `sw_oauth_tx` 具备 `HttpOnly; SameSite=lax; Secure`。
 
 [2026-12-13 | Antigravity | Gemini 4 Neon | 127563a4]
