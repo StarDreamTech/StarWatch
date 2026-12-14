@@ -512,13 +512,12 @@ onUnmounted(() => {
 .lp-hud-card {
   position: relative;
   border-radius: 20px;
-  border: 1px solid rgb(56 189 248 / 26%);
-  background: linear-gradient(165deg, rgb(13 23 44 / 88%), rgb(7 12 26 / 92%));
+  border: 1px solid rgb(56 189 248 / 28%);
+  background: var(--lp-hud-bg);
   backdrop-filter: blur(20px);
   box-shadow:
-    0 24px 60px rgb(0 0 0 / 58%),
-    0 0 40px rgb(6 182 212 / 14%),
-    inset 0 1px 0 rgb(255 255 255 / 8%);
+    0 20px 50px rgb(15 23 42 / 16%),
+    0 0 36px rgb(6 182 212 / 12%);
   overflow: hidden;
 }
 
@@ -527,8 +526,8 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  border-bottom: 1px solid rgb(148 163 184 / 14%);
-  background: rgb(2 6 23 / 45%);
+  border-bottom: 1px solid var(--lp-border);
+  background: var(--lp-surface-deep);
 }
 
 .lp-hud-dots {
@@ -704,8 +703,8 @@ onUnmounted(() => {
 .lp-feed-item {
   padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid rgb(148 163 184 / 12%);
-  background: rgb(15 23 42 / 55%);
+  border: 1px solid var(--lp-border);
+  background: var(--lp-surface);
   transition:
     border-color 260ms ease,
     background 260ms ease,
@@ -713,8 +712,8 @@ onUnmounted(() => {
 }
 
 .lp-feed-item.active {
-  border-color: rgb(34 211 238 / 52%);
-  background: linear-gradient(135deg, rgb(6 182 212 / 14%), rgb(37 99 235 / 10%));
+  border-color: rgb(6 182 212 / 55%);
+  background: linear-gradient(135deg, rgb(6 182 212 / 14%), rgb(37 99 235 / 9%));
   transform: translateX(4px);
 }
 
@@ -726,10 +725,10 @@ onUnmounted(() => {
 }
 
 .lp-feed-target {
-  color: #e2e8f0;
+  color: var(--lp-ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .lp-feed-badge {
@@ -760,7 +759,7 @@ onUnmounted(() => {
 
 .lp-feed-detail {
   margin: 4px 0;
-  color: #cbd5e1;
+  color: var(--lp-ink-2);
   font-size: 12px;
 }
 

@@ -73,9 +73,10 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  min-height: 100vh;
-  background: #040814;
-  color: #e2e8f0;
+  flex: 1;
+  min-height: calc(100dvh - 53px);
+  background: var(--sw-canvas);
+  color: var(--sw-ink);
 }
 
 .sw-boot-mark {

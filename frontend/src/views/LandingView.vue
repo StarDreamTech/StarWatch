@@ -432,36 +432,16 @@ const faqs = [
 
 <style scoped>
 .lp-root {
-  --lp-bg: #040814;
-  --lp-card: rgb(11 19 37 / 88%);
-  --lp-card-featured: linear-gradient(165deg, rgb(12 29 56 / 95%), rgb(9 16 34 / 96%));
-  --lp-surface: rgb(15 23 42 / 78%);
-  --lp-surface-deep: rgb(2 6 23 / 62%);
-  --lp-ink: #f8fafc;
-  --lp-ink-2: #cbd5e1;
-  --lp-muted: #94a3b8;
-  --lp-border: rgb(148 163 184 / 16%);
   min-height: 100%;
   border-radius: 14px;
+  border: 1px solid var(--lp-border);
   background:
-    radial-gradient(ellipse 75% 42% at 50% -8%, rgb(6 182 212 / 18%), transparent 68%),
-    radial-gradient(ellipse 50% 35% at 88% 18%, rgb(99 102 241 / 14%), transparent 65%),
+    radial-gradient(ellipse 75% 42% at 50% -8%, rgb(6 182 212 / 15%), transparent 68%),
+    radial-gradient(ellipse 50% 35% at 88% 18%, rgb(99 102 241 / 12%), transparent 65%),
     var(--lp-bg);
   color: var(--lp-ink-2);
   overflow-x: hidden;
   transition: background-color 280ms ease, color 280ms ease;
-}
-
-:global([data-theme='light']) .lp-root {
-  --lp-bg: #f4f7fc;
-  --lp-card: rgb(255 255 255 / 92%);
-  --lp-card-featured: linear-gradient(165deg, #ffffff, #eff8ff);
-  --lp-surface: rgb(241 245 249 / 92%);
-  --lp-surface-deep: rgb(241 245 249 / 90%);
-  --lp-ink: #0f172a;
-  --lp-ink-2: #334155;
-  --lp-muted: #64748b;
-  --lp-border: rgb(15 23 42 / 10%);
 }
 
 /* Subbar */

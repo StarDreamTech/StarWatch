@@ -17,14 +17,18 @@
 
 ## 验证
 
-- `uv run ruff check .`、`uv run ruff format --check .`、`uv run mypy`、`uv run pytest`（65 项全通过，含 OAuth PKCE/多用户隔离/管理后台/SSRF/凭据脱敏/非阻塞调度测试）。
+- `uv run ruff check .`、`uv run ruff format --check .`、`uv run mypy`、`uv run pytest`（66 项全通过，含 OAuth PKCE、`sdt_session` 根域 SSO 免登、多用户隔离、管理后台、SSRF、凭据脱敏、非阻塞调度测试）。
 - 前端 `npm run lint`、`npm run typecheck`、`npm run build` 全通过。
-## 线上部署与验收（2026-12-13）
 
-- **公网入口**：`https://watch.stardreamfly.com`（由 RackNerd `198.84.126.197` Caddy `/etc/caddy/sites/40-watch.caddy` 终止 `*.stardreamfly.com` HTTPS，经受限密钥反向 SSH 隧道 `starwatch-tunnel.service` 转发至腾讯云 4H4G `127.0.0.1:5173`）。
-- **计算与存储**：腾讯云 4H4G（`43.142.87.248`）`/opt/starwatch`，4 容器运行（`mongo:9.0.4` 512M/0.25G WT、`fetcher` 512M、`scheduler` 512M、`frontend` 128M），宿主机仅绑定 `127.0.0.1`，不对外暴露明文端口；构建使用腾讯云内网 PyPI/npm 镜像（`Dockerfile.cn` + `docker-compose.override.yml`）。
-- **OAuth 应用**：已在星梦 `stardream.oauth_clients` 注册 `sd_app_starwatch_official`（`id=5`、Confidential、回调 `https://watch.stardreamfly.com/api/auth/callback`），`ADMIN_SUBS=3,12`，本机私密凭据存 `ai-server-ops/.private/tencent-4h4g-20261102/starwatch-oauth.json`（`0600`）。
-- **线上实测**：`/health` 200（`mongo: ok, edition: hosted`）、`/api/auth/config` 200（`auth_enabled: true, oauth_configured: true`）、匿名 `/api/tasks` 与 `/api/admin/overview` 均返回 401、`/api/auth/login` 返回 302 跳转 `api.stardreamfly.com/oauth2/authorize` 且 `sw_oauth_tx` 具备 `HttpOnly; SameSite=lax; Secure`。
-- **产品介绍落地页与全局深空视觉升级**：新增 `/welcome`（`frontend/src/views/LandingView.vue`、`components/landing/OrbitalHero.vue`、`SandboxAndPipeline.vue`），未登录访问首页自动展示含 Canvas 星空粒子网、轨道雷达扫描 HUD、五阶架构流水线、四场景交互沙盘、聚光灯能力矩阵与三档定价对比表的产品页，已登录用户可通过顶栏「介绍与定价」随时访问；控制台默认深空暗色主题并保留浅色切换，已部署至 `https://watch.stardreamfly.com` 并经 EgoLite 截图核验零横向溢出。
+## 线上部署与星梦生态融合（2026-12-14）
 
-[2026-12-13 | Antigravity | Gemini 4 Carbon | 127563a4]
+- **计算与存储（100% 国内腾讯云上海 4H4G）**：全部 4 个容器（`mongo:9.0.4` 512M/0.25G WT、`fetcher` 512M、`scheduler` 512M、`frontend` 128M）均运行在国内腾讯云上海 `ap-shanghai-5`（`43.142.87.248:/opt/starwatch`），宿主机仅绑定 `127.0.0.1:5173`，海外 RackNerd **零**星哨容器与 **零**星哨 MongoDB 负载；构建走腾讯云内网 PyPI/npm 镜像（`Dockerfile.cn` + `docker-compose.override.yml`）。
+- **公网 HTTPS 入口**：因 `stardreamfly.com` 未做国内 ICP 备案（腾讯云上海直开 80/443 域名会被机房备案阻断），仅在海外 RackNerd（`198.84.126.197`）用 4 行无状态 Caddy `/etc/caddy/sites/40-watch.caddy` 终止 `*.stardreamfly.com` TLS，经受限端口转发密钥反向 SSH 隧道 `starwatch-tunnel.service`（`127.0.0.1:8086`）转发至上海 `127.0.0.1:5173`。
+- **星梦统一顶栏、真实头像与跨站无感 SSO**：
+  - `frontend/index.html` 接入星梦生态统一顶栏 `header.sdt-bar`（`sdt-nav.css`、`auth.css`、`sdt-theme.js`、`auth.js`），直接复用星梦真实头像下拉菜单、每日积分签到胶囊与站内信铃铛（RackNerd `stardream-api` `CORS_ORIGINS` 已放行 `https://watch.stardreamfly.com`），并移除原 `TopBar.vue` 重复头像菜单与侧栏「设置」页（`lib/navigation.ts`）。
+  - `backend/scheduler/src/starwatch_scheduler/auth.py` 新增 `.stardreamfly.com` 根域 `sdt_session` Cookie 直验（请求 `{oauth_issuer}/v1/me` + 60s SHA-256 内存缓存并自动 upsert 本地用户），主站已登录用户访问 `watch.stardreamfly.com` 零点击自动登录；未登录保留标准 OAuth 2.0 PKCE（`sd_app_starwatch_official`，`ADMIN_SUBS=3,12`）与 `auth.js` 内联登录弹窗联动（`frontend/src/stores/auth.ts`）。
+- **明暗主题跨站实时同步与排版修复**：
+  - 顶栏复用星空昼夜切换按钮 `button.sky-toggle#theme-btn`，`frontend/src/stores/ui.ts` 通过 `.stardreamfly.com` 根域 Cookie `sdt-theme`、`localStorage`、`sdt:theme` 事件及窗口 `focus`/`visibilitychange` 与主站 `stardreamfly.com` 实时双向同步。
+  - 修复 `frontend/src/styles/theme.css` 中 `.control` 规则覆盖 `.search input` 左内边距导致放大镜图标遮挡首字「搜」的问题（固定 `padding: 0 14px 0 36px`），并将 `.stat-grid` 改为 `repeat(auto-fit, minmax(205px, 1fr))` 消除窄屏右侧裁切；将 `--lp-*` 落地页明暗变量提升至全局 `theme.css`，使 `/welcome`（`LandingView.vue`「原理与方案」）与 `AppShell.vue` 启动态在浅色/深色模式下均完整适配。
+
+[2026-12-14 | Antigravity | Gemini 4 Carbon | 127563a4]

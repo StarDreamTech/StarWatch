@@ -556,10 +556,10 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
 .lp-sandbox-card {
   border-radius: 20px;
   border: 1px solid rgb(56 189 248 / 28%);
-  background: rgb(10 17 34 / 92%);
+  background: var(--lp-card);
   box-shadow:
-    0 24px 64px rgb(0 0 0 / 48%),
-    0 0 36px rgb(6 182 212 / 10%);
+    0 20px 50px rgb(15 23 42 / 12%),
+    0 0 36px rgb(6 182 212 / 8%);
   overflow: hidden;
 }
 
@@ -570,8 +570,8 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px;
-  border-bottom: 1px solid rgb(148 163 184 / 15%);
-  background: rgb(2 6 23 / 55%);
+  border-bottom: 1px solid var(--lp-border);
+  background: var(--lp-surface-deep);
 }
 
 .lp-sandbox-tabs {
@@ -661,18 +661,18 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
 .lp-sim-pane {
   padding: 18px;
   border-radius: 14px;
-  border: 1px solid rgb(148 163 184 / 16%);
-  background: rgb(15 23 42 / 65%);
+  border: 1px solid var(--lp-border);
+  background: var(--lp-surface);
 }
 
 .lp-pane-bad {
   border-color: rgb(244 63 94 / 32%);
-  background: linear-gradient(160deg, rgb(244 63 94 / 8%), rgb(15 23 42 / 70%));
+  background: linear-gradient(160deg, rgb(244 63 94 / 8%), var(--lp-surface));
 }
 
 .lp-pane-good {
   border-color: rgb(16 185 129 / 36%);
-  background: linear-gradient(160deg, rgb(16 185 129 / 10%), rgb(15 23 42 / 70%));
+  background: linear-gradient(160deg, rgb(16 185 129 / 10%), var(--lp-surface));
 }
 
 .lp-pane-title {
@@ -684,7 +684,7 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
   margin-bottom: 14px;
   font-size: 13px;
   font-weight: 700;
-  color: #e2e8f0;
+  color: var(--lp-ink);
 }
 
 .lp-chip-cyan,
@@ -771,7 +771,7 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
 .lp-compare-list {
   margin: 0;
   padding-left: 18px;
-  color: #cbd5e1;
+  color: var(--lp-ink-2);
   font-size: 13px;
   line-height: 1.75;
 }
@@ -791,9 +791,9 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
   gap: 8px;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid rgb(148 163 184 / 14%);
-  background: rgb(2 6 23 / 55%);
-  color: #cbd5e1;
+  border: 1px solid var(--lp-border);
+  background: var(--lp-card);
+  color: var(--lp-ink-2);
   font-size: 12.5px;
 }
 .lp-engine-row.highlight {
@@ -812,16 +812,17 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
   gap: 8px;
   padding: 8px 11px;
   border-radius: 9px;
-  background: rgb(2 6 23 / 55%);
-  color: #34d399;
+  border: 1px solid var(--lp-border);
+  background: var(--lp-card);
+  color: #10b981;
   font-size: 12.5px;
 }
 .lp-assert-list code {
-  color: #e2e8f0;
+  color: var(--lp-ink);
 }
 .lp-assert-list span {
   margin-left: auto;
-  color: #94a3b8;
+  color: var(--lp-muted);
   font-size: 12px;
 }
 
@@ -836,12 +837,12 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
   align-items: center;
   gap: 10px;
   font-size: 12.5px;
-  color: #cbd5e1;
+  color: var(--lp-ink-2);
 }
 .lp-bar-track {
   height: 8px;
   border-radius: 999px;
-  background: rgb(148 163 184 / 15%);
+  background: rgb(148 163 184 / 18%);
   overflow: hidden;
 }
 .lp-bar-track i {
@@ -856,7 +857,7 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
 .lp-bar-item strong {
   text-align: right;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #f1f5f9;
+  color: var(--lp-ink);
 }
 
 @media (max-width: 980px) {
