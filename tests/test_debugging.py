@@ -175,9 +175,40 @@ def test_curl_parsing_and_rejection():
         "curl https://example.com && touch x",
         "curl https://example.com -H 'A: x' -H 'a: y'",
         "curl https://example.com -b cookies.txt",
+        "curl 'https://example.com",
     ]:
         with pytest.raises(ValueError):
             parse_curl(text)
+
+
+def test_curl_windows_cmd_and_bash_ansi_c_quoting():
+    """支持 Chrome/Edge 复制的 Windows CMD 与 Bash ANSI-C 引号格式。"""
+    cmd_curl = (
+        'curl --url ^"https://api.example.com/stat?vmid=1'
+        '^&locale=^%^7B^%^22lang^%^22:^%^22zh^%^22^%^7D^" ^\r\n'
+        '  -H ^"accept: */*^" ^\r\n'
+        '  -b ^"buvid3=abc; rpdid=^|^(kYu~0J\'u~^)^); token=foo^%^3D^%^3D^" ^\r\n'
+        '  -H ^"sec-ch-ua: ^\\^"Chromium^\\^";v=^\\^"158^\\^"^" ^\r\n'
+        '  -H ^"user-agent: Mozilla/5.0 ^(Windows NT 10.0; Win64; x64^)^"'
+    )
+    bash_curl = (
+        "curl --url 'https://api.example.com/stat?vmid=1&locale=%7B%22lang%22:%22zh%22%7D' \\\n"
+        "  -H 'accept: */*' \\\n"
+        "  -b $'buvid3=abc; rpdid=|(kYu~0J\\'u~)); token=foo%3D%3D' \\\n"
+        '  -H \'sec-ch-ua: "Chromium";v="158"\' \\\n'
+        "  -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)'"
+    )
+    cmd_spec = parse_curl(cmd_curl)
+    bash_spec = parse_curl(bash_curl)
+
+    assert str(cmd_spec.url) == str(bash_spec.url)
+    assert str(cmd_spec.url) == (
+        "https://api.example.com/stat?vmid=1&locale=%7B%22lang%22:%22zh%22%7D"
+    )
+    assert cmd_spec.headers == bash_spec.headers
+    assert cmd_spec.headers["Cookie"] == "buvid3=abc; rpdid=|(kYu~0J'u~)); token=foo%3D%3D"
+    assert cmd_spec.headers["sec-ch-ua"] == '"Chromium";v="158"'
+    assert cmd_spec.headers["user-agent"] == "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
 
 
 def test_debug_routes_and_no_task_write(echo_server):

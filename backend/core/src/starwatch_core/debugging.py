@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-import shlex
+import re
 from typing import Literal
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -23,14 +23,198 @@ class CurlInput(BaseModel):
     text: str = Field(min_length=1, max_length=100_000)
 
 
+_CMD_LINE_CONT = re.compile(r"\^[ \t]*\r?\n")
+_POSIX_LINE_CONT = re.compile(r"\\[ \t]*\r?\n")
+_ANSI_C_ESCAPES = {
+    "a": "\a",
+    "b": "\b",
+    "e": "\x1b",
+    "E": "\x1b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+    "\\": "\\",
+    "'": "'",
+    '"': '"',
+    "?": "?",
+}
+
+
+def _is_cmd_curl(text: str) -> bool:
+    """判断是否为 Windows CMD 风格的 cURL（Chrome/Edge Copy as cURL (cmd)）。"""
+    return '^"' in text or bool(_CMD_LINE_CONT.search(text))
+
+
+def _split_cmd_curl(text: str) -> list[str]:
+    r"""解析 Windows CMD 风格 cURL 参数（支持 ^ 换行、^" 引号、^\^" 内嵌引号与 ^&/^% 转义）。"""
+    joined = _CMD_LINE_CONT.sub("", text)
+    tokens: list[str] = []
+    buf: list[str] = []
+    has_token = False
+    in_quote = False
+    i = 0
+    n = len(joined)
+    while i < n:
+        ch = joined[i]
+        if in_quote:
+            if joined[i : i + 4] == '^\\^"':
+                buf.append('"')
+                i += 4
+            elif joined[i : i + 2] == '^"':
+                in_quote = False
+                i += 2
+            elif joined[i : i + 2] == '\\"':
+                buf.append('"')
+                i += 2
+            elif ch == '"':
+                in_quote = False
+                i += 1
+            elif ch == "^" and i + 1 < n:
+                buf.append(joined[i + 1])
+                i += 2
+            else:
+                buf.append(ch)
+                i += 1
+            continue
+
+        if ch.isspace():
+            if has_token:
+                tokens.append("".join(buf))
+                buf.clear()
+                has_token = False
+            i += 1
+        elif joined[i : i + 2] == '^"':
+            in_quote = True
+            has_token = True
+            i += 2
+        elif ch == '"':
+            in_quote = True
+            has_token = True
+            i += 1
+        elif ch == "^" and i + 1 < n:
+            buf.append(joined[i + 1])
+            has_token = True
+            i += 2
+        else:
+            buf.append(ch)
+            has_token = True
+            i += 1
+    if in_quote:
+        raise ValueError("引号未闭合，请检查复制的 cURL 是否完整")
+    if has_token:
+        tokens.append("".join(buf))
+    return tokens
+
+
+def _decode_ansi_c_escape(text: str, index: int) -> tuple[str, int]:
+    """解码 Bash $'...' 字符串中的单个反斜杠转义序列。"""
+    n = len(text)
+    if index >= n:
+        return "\\", index
+    ch = text[index]
+    if ch in _ANSI_C_ESCAPES:
+        return _ANSI_C_ESCAPES[ch], index + 1
+    if ch == "x" and index + 2 < n:
+        hex_digits = text[index + 1 : index + 3]
+        if all(c in "0123456789abcdefABCDEF" for c in hex_digits):
+            return chr(int(hex_digits, 16)), index + 3
+    if ch in {"u", "U"}:
+        width = 4 if ch == "u" else 8
+        hex_digits = text[index + 1 : index + 1 + width]
+        if len(hex_digits) == width and all(c in "0123456789abcdefABCDEF" for c in hex_digits):
+            return chr(int(hex_digits, 16)), index + 1 + width
+    return "\\" + ch, index + 1
+
+
+def _split_posix_curl(text: str) -> list[str]:
+    """解析 POSIX / Bash 风格 cURL 参数（支持单双引号与 Bash ANSI-C $'...' 引号）。"""
+    joined = _POSIX_LINE_CONT.sub("", text)
+    tokens: list[str] = []
+    buf: list[str] = []
+    has_token = False
+    mode: Literal["none", "single", "double", "ansi"] = "none"
+    i = 0
+    n = len(joined)
+    while i < n:
+        ch = joined[i]
+        if mode == "single":
+            if ch == "'":
+                mode = "none"
+            else:
+                buf.append(ch)
+            i += 1
+        elif mode == "ansi":
+            if ch == "'":
+                mode = "none"
+                i += 1
+            elif ch == "\\" and i + 1 < n:
+                decoded, i = _decode_ansi_c_escape(joined, i + 1)
+                buf.append(decoded)
+            else:
+                buf.append(ch)
+                i += 1
+        elif mode == "double":
+            if ch == '"':
+                mode = "none"
+                i += 1
+            elif ch == "\\" and i + 1 < n and joined[i + 1] in {'"', "\\", "$", "`", "\n"}:
+                if joined[i + 1] != "\n":
+                    buf.append(joined[i + 1])
+                i += 2
+            else:
+                buf.append(ch)
+                i += 1
+        else:
+            if ch.isspace():
+                if has_token:
+                    tokens.append("".join(buf))
+                    buf.clear()
+                    has_token = False
+                i += 1
+            elif ch == "$" and i + 1 < n and joined[i + 1] == "'":
+                mode = "ansi"
+                has_token = True
+                i += 2
+            elif ch == "'":
+                mode = "single"
+                has_token = True
+                i += 1
+            elif ch == '"':
+                mode = "double"
+                has_token = True
+                i += 1
+            elif ch == "\\" and i + 1 < n:
+                buf.append(joined[i + 1])
+                has_token = True
+                i += 2
+            else:
+                buf.append(ch)
+                has_token = True
+                i += 1
+    if mode != "none":
+        raise ValueError("引号未闭合，请检查复制的 cURL 是否完整")
+    if has_token:
+        tokens.append("".join(buf))
+    return tokens
+
+
+def _tokenize_curl(text: str) -> list[str]:
+    """自动识别 Windows CMD 或 POSIX/Bash 格式并分词。"""
+    if _is_cmd_curl(text):
+        return _split_cmd_curl(text)
+    return _split_posix_curl(text)
+
+
 def parse_curl(text: str) -> RequestSpec:
-    """解析常用浏览器复制的 cURL；未知选项明确拒绝。"""
+    """解析常用浏览器复制的 cURL（支持 Bash 与 Windows CMD 格式）；未知选项明确拒绝。"""
     text = text.strip()
     if text.startswith(("http://", "https://")):
         return RequestSpec.model_validate({"url": text})
-    tokens = shlex.split(text.replace("\\\r\n", "").replace("\\\n", ""))
-    if not tokens or tokens.pop(0) != "curl":
-        raise ValueError("请粘贴 HTTP(S) URL 或以 curl 开头的命令（POSIX 格式）")
+    tokens = _tokenize_curl(text)
+    if not tokens or tokens.pop(0).lower() not in {"curl", "curl.exe"}:
+        raise ValueError("请粘贴 HTTP(S) URL 或以 curl 开头的命令（支持 Bash / Windows CMD 格式）")
     url = ""
     method: str | None = None
     headers: dict[str, str] = {}
