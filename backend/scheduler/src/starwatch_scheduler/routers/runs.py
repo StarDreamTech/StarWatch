@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import AwareDatetime, BaseModel, Field
 
 from starwatch_core.constants import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from starwatch_core.diff import diff_snapshots
@@ -37,6 +38,9 @@ async def list_runs(
     user: Annotated[User | None, Depends(require_user)],
     task_id: Annotated[str | None, Query()] = None,
     outcome: Annotated[str | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> Page[RunSummary]:
@@ -46,7 +50,12 @@ async def list_runs(
             Outcome(outcome)
         except ValueError as exc:
             raise StarWatchError("invalid_outcome", "未知的运行结果", status_code=422) from exc
+    if since and until and since >= until:
+        raise StarWatchError("invalid_range", "开始日期不能晚于结束日期", status_code=422)
     items, total = await _repo(request).list_runs(
+        query=q.strip() if q else None,
+        since=since,
+        until=until,
         task_id=task_id,
         outcome=outcome,
         limit=limit,
@@ -59,6 +68,26 @@ async def list_runs(
         limit=limit,
         offset=offset,
     )
+
+
+class SelectedRuns(BaseModel):
+    """仅接受非空 ID 清单，不支持用筛选条件直接删除。"""
+
+    ids: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
+        min_length=1, max_length=MAX_PAGE_LIMIT
+    )
+    confirmed: bool = Field(strict=True)
+
+
+@router.post("/delete")
+async def delete_runs(
+    payload: SelectedRuns, request: Request, user: Annotated[User | None, Depends(require_user)]
+) -> dict[str, int]:
+    """确认后删除本人勾选的日志，不影响曲线数据。"""
+    if not payload.confirmed:
+        raise StarWatchError("confirmation_required", "请确认删除所选日志", status_code=422)
+    count = await _repo(request).delete_runs(payload.ids, owner_scope(request, user))
+    return {"deleted": count}
 
 
 @router.get("/{run_id}", response_model=Run)

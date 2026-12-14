@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import logging
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -15,6 +14,7 @@ from starwatch_core.constants import PROBLEM_OUTCOME_VALUES, STALE_LOCK_SECONDS
 from starwatch_core.cron import advance_next
 from starwatch_core.schemas import (
     AdminUserSummary,
+    MetricSample,
     Notification,
     Outcome,
     Run,
@@ -36,46 +36,131 @@ from starwatch_scheduler.documents import (
     load_task,
     load_user,
 )
-
-logger = logging.getLogger(__name__)
-_SECONDS_PER_DAY = 86_400
+from starwatch_scheduler.saved_requests import Collection, SavedItem, load_item
 
 
 class MongoRepository:
-    """MongoDB 中的 users、tasks、runs、snapshots、notifications 五个集合。"""
+    """任务、运行记录、永久数值样本及用户数据的 MongoDB 存储。"""
 
-    def __init__(
-        self,
-        uri: str,
-        database: str,
-        *,
-        run_retention_days: int = 30,
-        notification_retention_days: int = 30,
-    ) -> None:
-        """记录连接与数据保留参数。真正连接发生在 setup。"""
+    def __init__(self, uri: str, database: str) -> None:
+        """记录连接参数。真正连接发生在 setup。"""
         self._uri = uri
         self._database_name = database
-        self._run_retention_days = run_retention_days
-        self._notification_retention_days = notification_retention_days
         self._client: AsyncMongoClient[dict[str, Any]] | None = None
+        self._saved: Any = None
         self._users: Any = None
         self._tasks: Any = None
         self._runs: Any = None
+        self._metrics: Any = None
         self._snapshots: Any = None
         self._notifications: Any = None
 
+    async def save_item(self, collection: Collection, owner: str | None, item: SavedItem) -> None:
+        """Insert once, even for concurrent identical runs."""
+        await self._saved.update_one(
+            {"_id": item.id},
+            {
+                "$setOnInsert": {
+                    "collection": collection,
+                    "owner_id": owner,
+                    "saved_at": item.saved_at,
+                    "data": item.model_dump_json(),
+                }
+            },
+            upsert=True,
+        )
+
+    async def list_items(
+        self, collection: Collection, owner: str | None, offset: int, limit: int
+    ) -> list[SavedItem]:
+        """Read a page belonging only to this workspace."""
+        cursor = (
+            self._saved.find({"collection": collection, "owner_id": owner})
+            .sort([("saved_at", -1), ("_id", -1)])
+            .skip(offset)
+            .limit(limit)
+        )
+        return [load_item(collection, row["data"]) async for row in cursor]
+
+    async def shared_template(self, item_id: str) -> SavedItem | None:
+        """Only templates can be accessed by link."""
+        row = await self._saved.find_one({"_id": item_id, "collection": "templates"})
+        return load_item("templates", row["data"]) if row else None
+
+    async def delete_item(self, collection: Collection, owner: str | None, item_id: str) -> bool:
+        """Remove a private entry or revoke an owned share link."""
+        result = await self._saved.delete_one(
+            {"_id": item_id, "collection": collection, "owner_id": owner}
+        )
+        return bool(result.deleted_count)
+
+    async def metric_samples(
+        self,
+        task_id: str,
+        owner: str | None,
+        limit: int,
+        *,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        offset: int = 0,
+    ) -> list[MetricSample]:
+        """从最新样本向前分页，按时间升序返回指定范围内的数值。"""
+        query: dict[str, Any] = {"task_id": task_id, "owner_id": owner}
+        if since is not None:
+            query["started_at"] = {"$gte": since}
+        if until is not None:
+            query.setdefault("started_at", {})["$lte"] = until
+        cursor = (
+            self._metrics.find(query, {"_id": 0, "started_at": 1, "metrics": 1})
+            .sort([("started_at", -1), ("_id", -1)])
+            .skip(offset)
+            .limit(limit)
+        )
+        rows = [
+            MetricSample(started_at=row["started_at"].replace(tzinfo=UTC), metrics=row["metrics"])
+            async for row in cursor
+        ]
+        return rows[::-1]
+
+    async def _backfill_metrics(self, migrations: Any) -> None:
+        """升级时只复制仍可用的数值，按运行 ID 幂等合并，中断后可重新执行。"""
+        marker = {"_id": "metric_samples_v1"}
+        if await migrations.find_one(marker):
+            return
+        cursor = await self._runs.aggregate(
+            [
+                {"$match": {"metrics": {"$exists": True, "$ne": {}}}},
+                {"$project": {"owner_id": 1, "task_id": 1, "started_at": 1, "metrics": 1}},
+                {"$merge": {"into": "metric_samples", "on": "_id", "whenMatched": "keepExisting"}},
+            ]
+        )
+        await cursor.to_list(length=None)
+        await migrations.update_one(
+            marker, {"$setOnInsert": {"completed_at": datetime.now(UTC)}}, upsert=True
+        )
+
     async def setup(self) -> None:
-        """连接数据库并确保索引与 TTL 策略存在。"""
+        """连接数据库，在迁移数据之前停用旧版自动过期规则。"""
         self._client = AsyncMongoClient(
             self._uri,
             serverSelectionTimeoutMS=MONGO_SELECTION_TIMEOUT_MS,
+            tz_aware=True,
         )
         database = self._client[self._database_name]
+        self._runs = database["runs"]
+        self._notifications = database["notifications"]
+        await _remove_legacy_expiry(self._runs)
+        await _remove_legacy_expiry(self._notifications)
+        self._saved = database["saved_requests"]
+        await self._saved.create_index([("owner_id", 1), ("collection", 1), ("saved_at", -1)])
         self._users = database["users"]
         self._tasks = database["tasks"]
-        self._runs = database["runs"]
+        self._metrics = database["metric_samples"]
+        await self._metrics.create_index(
+            [("owner_id", 1), ("task_id", 1), ("started_at", -1), ("_id", -1)]
+        )
+        await self._backfill_metrics(database["schema_migrations"])
         self._snapshots = database["snapshots"]
-        self._notifications = database["notifications"]
         await self._users.create_index([("issuer", 1), ("sub", 1)], unique=True)
         await self._users.create_index("last_login_at")
         await self._tasks.create_index("next_run_at")
@@ -84,19 +169,13 @@ class MongoRepository:
         await self._runs.create_index([("task_id", 1), ("started_at", -1)])
         await self._runs.create_index([("owner_id", 1), ("started_at", -1)])
         await self._runs.create_index("started_at")
+        # 仅主动选择 30 天的正常日志写入日期。历史记录与异常日志无过期时间。
+        await self._runs.create_index(
+            "expires_at", name="selected_run_expiry", expireAfterSeconds=0
+        )
         await self._notifications.create_index([("owner_id", 1), ("read", 1), ("created_at", -1)])
         await self._notifications.create_index([("read", 1), ("created_at", -1)])
         await self._snapshots.create_index("task_id", unique=True)
-        if self._run_retention_days > 0:
-            await _ensure_ttl_index(
-                self._runs, "created_at", self._run_retention_days * _SECONDS_PER_DAY
-            )
-        if self._notification_retention_days > 0:
-            await _ensure_ttl_index(
-                self._notifications,
-                "created_at",
-                self._notification_retention_days * _SECONDS_PER_DAY,
-            )
 
     async def close(self) -> None:
         """关闭客户端。"""
@@ -318,7 +397,21 @@ class MongoRepository:
 
     async def insert_run(self, run: Run) -> Run:
         """插入运行记录。"""
-        await self._runs.insert_one(dump_run(run))
+        if run.metrics:
+            await self._metrics.update_one(
+                {"_id": run.id},
+                {
+                    "$setOnInsert": {
+                        "task_id": run.task_id,
+                        "owner_id": run.owner_id,
+                        "started_at": run.started_at,
+                        "metrics": run.metrics,
+                    }
+                },
+                upsert=True,
+            )
+        if run.log_retained:
+            await self._runs.insert_one(dump_run(run))
         return run
 
     async def list_runs(
@@ -329,6 +422,9 @@ class MongoRepository:
         limit: int,
         offset: int,
         owner_id: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        query: str | None = None,
     ) -> tuple[list[Run], int]:
         """分页查询运行记录。"""
         filt: dict[str, Any] = {}
@@ -338,10 +434,28 @@ class MongoRepository:
             filt["task_id"] = task_id
         if outcome is not None:
             filt["outcome"] = outcome
+        if query:
+            filt["task_name"] = {"$regex": re.escape(query), "$options": "i"}
+        if since is not None:
+            filt["started_at"] = {"$gte": since}
+        if until is not None:
+            filt.setdefault("started_at", {})["$lt"] = until
         total = await self._runs.count_documents(filt)
-        cursor = self._runs.find(filt).sort("started_at", -1).skip(offset).limit(limit)
+        cursor = (
+            self._runs.find(filt).sort([("started_at", -1), ("_id", -1)]).skip(offset).limit(limit)
+        )
         documents = await cursor.to_list(length=limit)
         return [load_run(document) for document in documents], int(total)
+
+    async def delete_runs(self, ids: list[str], owner_id: str | None) -> int:
+        """只删除当前用户明确选中的运行日志，保留数值样本与最近一次成功快照。"""
+        result = await self._runs.delete_many({"_id": {"$in": ids}, "owner_id": owner_id})
+        return int(result.deleted_count)
+
+    async def available_runs(self, ids: list[str], owner_id: str | None) -> set[str]:
+        """检查通知关联的运行日志是否仍然存在。"""
+        cursor = self._runs.find({"_id": {"$in": ids}, "owner_id": owner_id}, {"_id": 1})
+        return {row["_id"] async for row in cursor}
 
     async def get_run(self, run_id: str) -> Run | None:
         """读取运行记录。"""
@@ -419,19 +533,18 @@ class MongoRepository:
         )
 
 
-async def _ensure_ttl_index(collection: Any, field: str, expire_after_seconds: int) -> None:
-    """创建或重建 TTL 索引，防止历史运行记录无限占满磁盘。"""
-    index_name = f"{field}_ttl"
+async def _remove_legacy_expiry(collection: Any) -> None:
+    """只移除星哨旧版创建的过期索引。已有索引在配置移除后仍会自动删除文档。"""
+    name = "created_at_ttl"
+    index = (await collection.index_information()).get(name)
+    if not index or index["key"] != [("created_at", 1)] or "expireAfterSeconds" not in index:
+        return
     try:
-        await collection.create_index(
-            field, name=index_name, expireAfterSeconds=expire_after_seconds
-        )
-    except OperationFailure:
-        logger.warning("TTL 索引选项变更，正在重建 %s", index_name)
-        await collection.drop_index(index_name)
-        await collection.create_index(
-            field, name=index_name, expireAfterSeconds=expire_after_seconds
-        )
+        await collection.drop_index(name)
+    except OperationFailure as exc:
+        # 并发启动时另一个调度器可能已经移除了该索引。
+        if exc.code != 27:  # IndexNotFound
+            raise
 
 
 def _user_filter(query: str | None) -> dict[str, Any]:

@@ -14,7 +14,7 @@ from starwatch_core.errors import (
     ProxyConfigError,
     UnsafeUrlError,
 )
-from starwatch_core.extractors import html_with_absolute_links
+from starwatch_core.extractors import html_with_absolute_links, typed_values
 from starwatch_core.netsec import allow_private_networks_from_env, validate_outbound_url
 from starwatch_core.protocols import Extractor, ProxyProvider, Requester
 from starwatch_core.schemas import FetchEnvelope, FetchRequest, LoadSummary, Outcome
@@ -142,7 +142,9 @@ async def _extract(
             source = body
             if rule.kind == "markdown" and body.strip():
                 source = html_with_absolute_links(body, final_url or str(payload.request.url))
-            extracted[rule.name] = await asyncio.to_thread(extractor.extract, source, rule)
+            extracted[rule.name] = typed_values(
+                rule, await asyncio.to_thread(extractor.extract, source, rule)
+            )
         except (ExtractError, ValueError) as exc:
             return extracted, str(exc)
     return extracted, None

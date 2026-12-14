@@ -71,6 +71,10 @@ async function openNotice(item: Notification) {
     /* 已读失败不阻断跳转。 */
   }
   ui.bellOpen = false
+  if (!item.run_available) {
+    ui.flash('关联日志未保存或已删除')
+    return
+  }
   await router.push(`/runs/${item.run_id}`)
 }
 
@@ -136,7 +140,13 @@ onUnmounted(() => {
       </div>
     </div>
     <div class="bell">
-      <button class="icon-btn" type="button" aria-label="监控告警通知" title="监控告警通知" @click.stop="loadNotices">
+      <button
+        class="icon-btn"
+        type="button"
+        aria-label="监控告警通知"
+        title="监控告警通知"
+        @click.stop="loadNotices"
+      >
         <Bell :size="18" />
         <span v-if="catalog.stats && catalog.stats.unread_notifications > 0" class="badge-dot">
           {{ catalog.stats.unread_notifications > 99 ? '99+' : catalog.stats.unread_notifications }}

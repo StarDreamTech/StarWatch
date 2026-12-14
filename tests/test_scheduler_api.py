@@ -251,3 +251,181 @@ def test_tools_and_preset_tags() -> None:
         health = client.get("/api/health")
         assert health.status_code == 200
         assert health.json()["edition"] == "community"
+
+
+def test_integer_metrics_keep_zero_and_ignore_failed_samples() -> None:
+    fetcher = FakeFetcher()
+    values = {"粉丝": ["0"], "关注": ["2"]}
+    fetcher.envelopes = [
+        _envelope(Outcome.SUCCESS, values),
+        _envelope(Outcome.FAILURE, {"粉丝": ["999"]}),
+        _envelope(Outcome.SUCCESS, values),
+        _envelope(Outcome.SUCCESS, {"粉丝": ["3"], "关注": ["1"]}),
+    ]
+    task = {
+        **_page_task(),
+        "schedule": "every 24 hours",
+        "target_type": "json",
+        "extract_rules": [
+            {"name": name, "kind": "jsonpath", "expression": path, "value_type": "integer"}
+            for name, path in (("粉丝", "$.data.follower"), ("关注", "$.data.following"))
+        ],
+    }
+    with TestClient(create_app(_settings(), repo=MemoryRepository(), fetcher=fetcher)) as client:
+        created = client.post("/api/tasks", json=task).json()
+        assert created["schedule"]["interval_seconds"] == 86400
+        path = "/api/tasks/" + created["id"]
+        for outcome in ("baseline", "failure", "unchanged", "changed"):
+            assert client.post(path + "/run").json()["outcome"] == outcome
+        rows = client.get(path + "/metrics").json()
+        assert [r["metrics"] for r in rows] == [
+            {"粉丝": 0, "关注": 2},
+            {"粉丝": 0, "关注": 2},
+            {"粉丝": 3, "关注": 1},
+        ]
+        assert set(rows[0]) == {"metrics", "started_at"}
+        assert client.get(path + "/metrics?limit=1").json() == rows[-1:]
+
+
+def test_jsonpath_preview_integer_errors_are_per_field() -> None:
+    rules = [
+        {
+            "name": field,
+            "kind": "jsonpath",
+            "expression": "$.data." + field,
+            "value_type": "integer",
+        }
+        for field in ("count", "bad", "items[*]", "absent", "large", "flag", "[")
+    ]
+    body = '{"data":{"count":"000","bad":1.2,"items":[1,2],"large":9007199254740992,"flag":true}}'
+    with TestClient(
+        create_app(_settings(), repo=MemoryRepository(), fetcher=FakeFetcher())
+    ) as client:
+        result = client.post("/api/debug/preview", json={"body": body, "rules": rules}).json()
+        assert result[0] == {"value": "0"}
+        assert all(row.get("error") for row in result[1:])
+        assert not client.get("/api/debug/saved/history").json()
+
+
+def test_metrics_range_pages_survive_run_expiry() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from starwatch_core.schemas import Run, TaskType
+
+    repo = MemoryRepository()
+    with TestClient(create_app(_settings(), repo=repo, fetcher=FakeFetcher())) as client:
+        task_id = client.post("/api/tasks", json=_page_task()).json()["id"]
+        path = "/api/tasks/" + task_id + "/metrics"
+        base = datetime(2024, 1, 1, tzinfo=UTC)
+        assert client.portal
+        for number in range(403):
+            stamp = base + timedelta(days=min(number, 400))
+            run = Run(
+                id=str(number),
+                task_id=task_id,
+                task_type=TaskType.PAGE_CHANGE,
+                owner_id="other" if number == 402 else None,
+                task_name="history",
+                summary="test",
+                outcome=Outcome.UNCHANGED,
+                started_at=stamp,
+                finished_at=stamp,
+                created_at=stamp,
+                metrics={"followers": number},
+                requester="httpx",
+            )
+            client.portal.call(repo.insert_run, run)
+        repo._runs.clear()  # Simulate expiry of bulky run documents.
+        rows = client.get(path, params={"limit": 2000}).json()
+        assert [r["metrics"]["followers"] for r in rows] == list(range(402))
+        assert client.get(path + "?limit=1&offset=1").json() == rows[400:401]
+        for since, until in [(31, 60), (31, 121)]:
+            params = {
+                "since": (base + timedelta(days=since)).isoformat(),
+                "until": (base + timedelta(days=until)).isoformat(),
+                "limit": 2000,
+            }
+            assert client.get(path, params=params).json() == rows[since : until + 1]
+        assert client.get(path + "?since=2026-01-01T00:00:00Z").json() == []
+        assert client.get(path + "?since=2025-01-01").status_code == 422
+
+
+def test_log_retention_changes_filter_confirm_delete_and_keep_metrics() -> None:
+    from datetime import datetime, timedelta
+
+    fetcher = FakeFetcher()
+    fetcher.envelopes = [
+        _envelope(Outcome.SUCCESS, {"count": [str(number)]}) for number in range(3)
+    ] + [
+        _envelope(Outcome.BLOCKED),
+        _envelope(Outcome.TIMEOUT),
+        _envelope(Outcome.FAILURE),
+        _envelope(Outcome.EMPTY),
+    ]
+    repo = MemoryRepository()
+    with TestClient(create_app(_settings(), repo=repo, fetcher=fetcher)) as client:
+        config = {
+            **_page_task(),
+            "name": "B站[1]",
+            "extract_rules": [
+                {
+                    "name": "count",
+                    "kind": "jsonpath",
+                    "expression": "$.count",
+                    "value_type": "integer",
+                }
+            ],
+            "target_type": "json",
+        }
+        task = client.post("/api/tasks", json=config).json()
+        assert task["log_retention"] == "forever"
+        path = "/api/tasks/" + task["id"]
+        first = client.post(path + "/run").json()
+        assert first["log_retained"] and first["expires_at"] is None
+        assert client.put(path, json={**config, "log_retention": "bad"}).status_code == 422
+        client.put(path, json={**config, "log_retention": "30d"}).raise_for_status()
+        timed = client.post(path + "/run").json()
+        assert datetime.fromisoformat(timed["expires_at"]) - datetime.fromisoformat(
+            timed["finished_at"]
+        ) == timedelta(days=30)
+        client.put(path, json={**config, "log_retention": "errors_only"}).raise_for_status()
+        assert client.put(path, json=config).json()["log_retention"] == "errors_only"
+        discarded = client.post(path + "/run").json()
+        assert discarded["outcome"] == "changed" and not discarded["log_retained"]
+        assert client.get("/api/runs/" + discarded["id"]).status_code == 404
+        assert repo._snapshots[task["id"]].fields == {"count": ["2"]}
+        for option in ("errors_only", "30d"):
+            client.put(path, json={**config, "log_retention": option}).raise_for_status()
+            for _ in range(2):
+                failure = client.post(path + "/run").json()
+                assert failure["log_retained"] and failure["expires_at"] is None
+                assert client.get("/api/runs/" + failure["id"]).json()["body"] == "body"
+        params = {
+            "q": "站[1]",
+            "since": timed["started_at"],
+            "until": discarded["started_at"],
+            "outcome": "changed",
+        }
+        result = client.get("/api/runs", params=params).json()
+        assert [r["id"] for r in result["items"]] == [timed["id"]]
+        assert (
+            client.get(
+                "/api/runs", params={"since": timed["started_at"], "until": first["started_at"]}
+            ).status_code
+            == 422
+        )
+        assert client.get("/api/runs/" + first["id"]).json()["expires_at"] is None
+        assert client.get("/api/runs").json()["total"] == 6
+        delete = "/api/runs/delete"
+        assert client.post(delete, json={"ids": [], "confirmed": True}).status_code == 422
+        assert (
+            client.post(delete, json={"ids": [timed["id"]], "confirmed": False}).status_code == 422
+        )
+        assert client.post(
+            delete, json={"ids": [timed["id"], first["id"]], "confirmed": True}
+        ).json() == {"deleted": 2}
+        assert client.get("/api/runs").json()["total"] == 4
+        assert client.get("/api/runs/" + timed["id"]).status_code == 404
+        assert [r["metrics"]["count"] for r in client.get(path + "/metrics").json()] == [0, 1, 2]
+        notices = client.get("/api/notifications").json()["items"]
+        assert any(not item["run_available"] for item in notices if item["run_id"] == timed["id"])

@@ -184,7 +184,8 @@ onUnmounted(() => {
 
         <p class="lp-subtitle">
           星哨（StarWatch）是专为开发者、增长团队与数据工程师打造的可自托管定时监控与请求调试平台。
-          用自然语义或 Cron 驱动无状态多指纹抓取集群，精准提取页面/接口结构化差异，让每一次告警都真实可信。
+          用自然语义或 Cron
+          驱动无状态多指纹抓取集群，精准提取页面/接口结构化差异，让每一次告警都真实可信。
         </p>
 
         <p v-if="props.errorMessage" class="lp-alert">{{ props.errorMessage }}</p>

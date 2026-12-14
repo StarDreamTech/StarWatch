@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import AwareDatetime
 
 from starwatch_core.constants import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from starwatch_core.redaction import redact_task
-from starwatch_core.schemas import Page, Run, Task, TaskCreate, TaskPatch, User
+from starwatch_core.schemas import MetricSample, Page, Run, Task, TaskCreate, TaskPatch, User
 from starwatch_scheduler.auth import owner_scope, require_user
 from starwatch_scheduler.config import SEARCH_MAX_LENGTH
 from starwatch_scheduler.executor import run_manual
@@ -117,3 +118,22 @@ async def run_task(
         fetcher=request.app.state.fetcher,
         notifier=request.app.state.notifier,
     )
+
+
+@router.get("/{task_id}/metrics")
+async def task_metrics(
+    task_id: str,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+    limit: Annotated[int, Query(ge=1, le=2000)] = 90,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
+) -> list[MetricSample]:
+    """按采集时间读取当前用户的曲线样本，起止时间均包含在内。"""
+    owner = owner_scope(request, user)
+    await _tasks(request).get_task(task_id, owner_id=owner)
+    samples: list[MetricSample] = await request.app.state.repo.metric_samples(
+        task_id, owner, limit, since=since, until=until, offset=offset
+    )
+    return samples

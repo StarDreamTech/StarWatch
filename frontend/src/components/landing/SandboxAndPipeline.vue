@@ -85,7 +85,8 @@ function triggerScan(tab?: 'diff' | 'anti-bot' | 'debug' | 'load') {
         <span class="lp-eyebrow"><Cpu :size="14" /> ARCHITECTURE & PRINCIPLE</span>
         <h2>解耦式五阶探测引擎，把「诚实」写进底层状态机</h2>
         <p>
-          大多数网页监控工具只做整页 HTML 哈希：动态时间戳一变就乱报，遇到 403 或验证码页面甚至会把报错页当成新内容覆盖基线。星哨从架构根源解决了这一痛点。
+          大多数网页监控工具只做整页 HTML 哈希：动态时间戳一变就乱报，遇到 403
+          或验证码页面甚至会把报错页当成新内容覆盖基线。星哨从架构根源解决了这一痛点。
         </p>
       </div>
 
@@ -129,7 +130,9 @@ function triggerScan(tab?: 'diff' | 'anti-bot' | 'debug' | 'load') {
       <div class="lp-sec-head">
         <span class="lp-eyebrow"><FlaskConical :size="14" /> INTERACTIVE SANDBOX</span>
         <h2>在线交互探测沙盘：点击切换四大实战场景</h2>
-        <p>无需登录即可直观预览星哨在字段提取、反爬保护、多库请求调试与接口微压测下的真实工作流。</p>
+        <p>
+          无需登录即可直观预览星哨在字段提取、反爬保护、多库请求调试与接口微压测下的真实工作流。
+        </p>
       </div>
 
       <div class="lp-sandbox-card">
@@ -192,10 +195,10 @@ function triggerScan(tab?: 'diff' | 'anti-bot' | 'debug' | 'load') {
               <pre class="lp-code-block">
 [规则 1] 字段: 价格    | CSS: .sku-price::text | 清洗: trim
 [规则 2] 字段: 库存状态 | CSS: .stock-tag::text | 清洗: collapse_space
-[规则 3] 字段: 更新说明 | Markdown: article.release-note (自动补全相对链接)</pre
-              >
+[规则 3] 字段: 更新说明 | Markdown: article.release-note (自动补全相对链接)</pre>
               <p class="lp-pane-note">
-                页面底部的推荐流、随机 CSRF Token、访客计数器每秒都在变，但星哨只锁定您声明的 3 个业务字段。
+                页面底部的推荐流、随机 CSRF Token、访客计数器每秒都在变，但星哨只锁定您声明的 3
+                个业务字段。
               </p>
             </div>
 
@@ -208,9 +211,7 @@ function triggerScan(tab?: 'diff' | 'anti-bot' | 'debug' | 'load') {
                 <div class="lp-diff-line unchanged">
                   <span>1</span><span>产品：NVIDIA RTX 5090 开发者版</span>
                 </div>
-                <div class="lp-diff-line removed">
-                  <span>2</span><span>− 价格：¥ 16,999</span>
-                </div>
+                <div class="lp-diff-line removed"><span>2</span><span>− 价格：¥ 16,999</span></div>
                 <div class="lp-diff-line added">
                   <span>2</span><span>+ 价格：¥ 14,999（限时直降）</span>
                 </div>
@@ -243,7 +244,9 @@ function triggerScan(tab?: 'diff' | 'anti-bot' | 'debug' | 'load') {
               <ul class="lp-compare-list">
                 <li>特征扫描器即时识别 cf-turnstile / g-recaptcha / 403 / 429 与空提取</li>
                 <li>本次运行诚实标记为 <code>blocked (captcha)</code>，可单独路由到风控告警</li>
-                <li><strong>严格锁死上一份成功快照 v14</strong>，待站点解封或切换代理后无缝续接对比</li>
+                <li>
+                  <strong>严格锁死上一份成功快照 v14</strong>，待站点解封或切换代理后无缝续接对比
+                </li>
               </ul>
             </div>
           </div>
@@ -258,10 +261,10 @@ function triggerScan(tab?: 'diff' | 'anti-bot' | 'debug' | 'load') {
               <pre class="lp-code-block">
 $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
   -H 'Accept: application/json' \
-  -H 'X-Client-Channel: web' --max-time 10</pre
-              >
+  -H 'X-Client-Channel: web' --max-time 10</pre>
               <p class="lp-pane-note">
-                纯文本 AST 解析（不调起 Shell、不读本机文件），保留原始 %20 编码与重复参数，支持一键导出可运行 Python 代码或直接带入新建监控表单。
+                纯文本 AST 解析（不调起 Shell、不读本机文件），保留原始 %20
+                编码与重复参数，支持一键导出可运行 Python 代码或直接带入新建监控表单。
               </p>
             </div>
 
@@ -299,12 +302,16 @@ $ curl 'https://protected.shop.io/api/v2/quote?sku=8848' \
               </div>
               <div class="lp-assert-list">
                 <div><Check :size="14" /> <code>status == 200</code> <span>实测 200</span></div>
-                <div><Check :size="14" /> <code>latency_ms &lt;= 150</code> <span>实测 28.4 ms</span></div>
                 <div>
-                  <Check :size="14" /> <code>jsonpath $.data.ready == true</code> <span>匹配成功</span>
+                  <Check :size="14" /> <code>latency_ms &lt;= 150</code> <span>实测 28.4 ms</span>
                 </div>
                 <div>
-                  <Check :size="14" /> <code>header content-type 含 json</code> <span>application/json</span>
+                  <Check :size="14" /> <code>jsonpath $.data.ready == true</code>
+                  <span>匹配成功</span>
+                </div>
+                <div>
+                  <Check :size="14" /> <code>header content-type 含 json</code>
+                  <span>application/json</span>
                 </div>
               </div>
             </div>

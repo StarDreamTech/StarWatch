@@ -7,9 +7,10 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 from starwatch_core.constants import PROBLEM_OUTCOME_VALUES, STALE_LOCK_SECONDS
-from starwatch_core.cron import advance_next
+from starwatch_core.cron import advance_next, utcnow
 from starwatch_core.schemas import (
     AdminUserSummary,
+    MetricSample,
     Notification,
     Outcome,
     Run,
@@ -18,6 +19,7 @@ from starwatch_core.schemas import (
     Task,
     User,
 )
+from starwatch_scheduler.saved_requests import Collection, SavedItem
 
 
 class MemoryRepository:
@@ -25,12 +27,63 @@ class MemoryRepository:
 
     def __init__(self) -> None:
         """创建空存储。"""
+        self._saved: dict[tuple[Collection, str], tuple[str | None, SavedItem]] = {}
         self._users: dict[str, User] = {}
         self._tasks: dict[str, Task] = {}
         self._runs: dict[str, Run] = {}
+        self._metrics: dict[tuple[str | None, str], dict[str, MetricSample]] = {}
         self._snapshots: dict[str, Snapshot] = {}
         self._notifications: dict[str, Notification] = {}
         self._lock = asyncio.Lock()
+
+    async def save_item(self, collection: Collection, owner: str | None, item: SavedItem) -> None:
+        """Insert once, even for concurrent identical runs."""
+        self._saved.setdefault((collection, item.id), (owner, item))
+
+    async def list_items(
+        self, collection: Collection, owner: str | None, offset: int, limit: int
+    ) -> list[SavedItem]:
+        """Read a page belonging only to this workspace."""
+        items = [
+            item
+            for (kind, _), (user, item) in self._saved.items()
+            if kind == collection and user == owner
+        ]
+        return sorted(items, key=lambda row: row.saved_at, reverse=True)[offset : offset + limit]
+
+    async def shared_template(self, item_id: str) -> SavedItem | None:
+        """Only templates can be accessed by link."""
+        entry = self._saved.get(("templates", item_id))
+        return entry[1] if entry else None
+
+    async def delete_item(self, collection: Collection, owner: str | None, item_id: str) -> bool:
+        """Remove a private entry or revoke an owned share link."""
+        key = (collection, item_id)
+        if key not in self._saved or self._saved[key][0] != owner:
+            return False
+        del self._saved[key]
+        return True
+
+    async def metric_samples(
+        self,
+        task_id: str,
+        owner: str | None,
+        limit: int,
+        *,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        offset: int = 0,
+    ) -> list[MetricSample]:
+        """从最新样本向前分页，按时间升序返回指定范围内的数值。"""
+        samples = self._metrics.get((owner, task_id), {})
+        rows = [
+            (sample.started_at, run_id, sample)
+            for run_id, sample in samples.items()
+            if (since is None or sample.started_at >= since)
+            and (until is None or sample.started_at <= until)
+        ]
+        rows.sort(reverse=True)
+        return [sample for _, _, sample in rows[offset : offset + limit][::-1]]
 
     async def setup(self) -> None:
         """内存存储没有连接步骤。"""
@@ -229,7 +282,12 @@ class MemoryRepository:
     async def insert_run(self, run: Run) -> Run:
         """保存运行记录。"""
         async with self._lock:
-            self._runs[run.id] = run
+            if run.metrics:
+                self._metrics.setdefault((run.owner_id, run.task_id), {})[run.id] = MetricSample(
+                    started_at=run.started_at, metrics=run.metrics
+                )
+            if run.log_retained:
+                self._runs[run.id] = run
             return run
 
     async def list_runs(
@@ -240,22 +298,48 @@ class MemoryRepository:
         limit: int,
         offset: int,
         owner_id: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        query: str | None = None,
     ) -> tuple[list[Run], int]:
         """按开始时间倒序分页。"""
         async with self._lock:
+            self._expire_runs()
             items = [
                 run
                 for run in self._runs.values()
                 if (owner_id is None or run.owner_id == owner_id)
                 and (task_id is None or run.task_id == task_id)
                 and (outcome is None or run.outcome.value == outcome)
+                and (since is None or run.started_at >= since)
+                and (until is None or run.started_at < until)
+                and (not query or query.casefold() in run.task_name.casefold())
             ]
             items.sort(key=lambda run: run.started_at, reverse=True)
             return items[offset : offset + limit], len(items)
 
+    async def delete_runs(self, ids: list[str], owner_id: str | None) -> int:
+        """只删除当前用户明确选中的运行日志，保留数值样本与最近一次成功快照。"""
+        async with self._lock:
+            found = await self.available_runs(ids, owner_id)
+            for key in found:
+                del self._runs[key]
+            return len(found)
+
+    async def available_runs(self, ids: list[str], owner_id: str | None) -> set[str]:
+        """检查通知关联的运行日志是否仍然存在。"""
+        self._expire_runs()
+        return {key for key in ids if key in self._runs and self._runs[key].owner_id == owner_id}
+
+    def _expire_runs(self) -> None:
+        now = utcnow()
+        for key in [k for k, run in self._runs.items() if run.expires_at and run.expires_at <= now]:
+            del self._runs[key]
+
     async def get_run(self, run_id: str) -> Run | None:
         """读取运行记录。"""
         async with self._lock:
+            self._expire_runs()
             return self._runs.get(run_id)
 
     async def get_snapshot(self, task_id: str) -> Snapshot | None:

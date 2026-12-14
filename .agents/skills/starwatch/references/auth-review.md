@@ -13,7 +13,7 @@
 
 - **SSRF 防护**：`backend/core/src/starwatch_core/netsec.py` 校验出站 URL 协议与 DNS/IP，默认拦截回环、私网、云元数据地址（`ALLOW_PRIVATE_NETWORKS=false`），同时覆盖抓取器请求/重定向与 Webhook 通知。
 - **凭据脱敏**：`backend/core/src/starwatch_core/redaction.py` 对任务 API 返回的代理密码、带账号代理 URL、`Authorization`/`Cookie`/`X-Api-Key` 请求头与 Cookie 值统一脱敏为 `********`，编辑提交占位符时自动保留原值。
-- **调度与存储治理**：`backend/scheduler/src/starwatch_scheduler/loop.py` 改为非阻塞后台任务集合（`Semaphore` 控并发），单慢任务不再阻塞轮询；`mongo_store.py` 为 `runs` 和 `notifications` 自动维护 TTL 索引（默认 30 天）；`ratelimit.py` 定期清理过期键；`load.py` 支持轮询代理逐请求切换并按 `deadline` 约束单次超时；`docker-compose.yml` 收敛 `mongo`/`fetcher`/`scheduler` 宿主机绑定至 `127.0.0.1` 并添加 4C4G 内存限额。
+- **调度与存储治理**：`backend/scheduler/src/starwatch_scheduler/loop.py` 改为非阻塞后台任务集合（`Semaphore` 控并发），单慢任务不再阻塞轮询；`mongo_store.py` 启动时通过 `_remove_legacy_expiry` 移除 `runs` 和 `notifications` 的旧 `created_at_ttl` 过期索引。调度器和 Compose 已移除全局保留天数配置。旧记录、异常日志、通知与曲线不设置过期时间。只有任务选择 30 天模式后产生的正常日志写入 `expires_at` 日期，供 `selected_run_expiry` 索引清理。详见 [debugging.md](debugging.md) `[2026-12-15 | Codex | GPT-6]`；`ratelimit.py` 定期清理过期键；`load.py` 支持轮询代理逐请求切换并按 `deadline` 约束单次超时；`docker-compose.yml` 收敛 `mongo`/`fetcher`/`scheduler` 宿主机绑定至 `127.0.0.1` 并添加 4C4G 内存限额。
 
 ## 验证
 
@@ -25,7 +25,7 @@
 - **计算与存储（100% 国内腾讯云上海 4H4G）**：全部 4 个容器（`mongo:9.0.4` 512M/0.25G WT、`fetcher` 512M、`scheduler` 512M、`frontend` 128M）均运行在国内腾讯云上海 `ap-shanghai-5`（`43.142.87.248:/opt/starwatch`），宿主机仅绑定 `127.0.0.1:5173`，海外 RackNerd **零**星哨容器与 **零**星哨 MongoDB 负载；构建走腾讯云内网 PyPI/npm 镜像（`Dockerfile.cn` + `docker-compose.override.yml`）。
 - **公网 HTTPS 入口**：因 `stardreamfly.com` 未做国内 ICP 备案（腾讯云上海直开 80/443 域名会被机房备案阻断），仅在海外 RackNerd（`198.84.126.197`）用 4 行无状态 Caddy `/etc/caddy/sites/40-watch.caddy` 终止 `*.stardreamfly.com` TLS，经受限端口转发密钥反向 SSH 隧道 `starwatch-tunnel.service`（`127.0.0.1:8086`）转发至上海 `127.0.0.1:5173`。
 - **星梦统一顶栏、真实头像与跨站无感 SSO**：
-  - `frontend/index.html` 接入星梦生态统一顶栏 `header.sdt-bar`（`sdt-nav.css`、`auth.css`、`sdt-theme.js`、`auth.js`），直接复用星梦真实头像下拉菜单、每日积分签到胶囊与站内信铃铛（RackNerd `stardream-api` `CORS_ORIGINS` 已放行 `https://watch.stardreamfly.com`），并移除原 `TopBar.vue` 重复头像菜单与侧栏「设置」页（`lib/navigation.ts`）。
+  - `frontend/src/App.vue` 挂载 `components/shell/FamilyBar.vue` 统一顶栏，组件挂载后加载 `sdt-theme.js` 和 `auth.js`，沿用账号菜单、签到和站内信。`frontend/index.html` 保留样式、首屏主题和 Vite 入口。星哨管理后台用户列表与详情复用 `components/common/UserAvatar.vue`，头像不可用时显示首字。 `[2026-12-14 | Codex | GPT-6]`
   - `backend/scheduler/src/starwatch_scheduler/auth.py` 新增 `.stardreamfly.com` 根域 `sdt_session` Cookie 直验（请求 `{oauth_issuer}/v1/me` + 60s SHA-256 内存缓存并自动 upsert 本地用户），主站已登录用户访问 `watch.stardreamfly.com` 零点击自动登录；未登录保留标准 OAuth 2.0 PKCE（`sd_app_starwatch_official`，`ADMIN_SUBS=3,12`）与 `auth.js` 内联登录弹窗联动（`frontend/src/stores/auth.ts`）。
 - **明暗主题跨站实时同步与排版修复**：
   - 顶栏复用星空昼夜切换按钮 `button.sky-toggle#theme-btn`，`frontend/src/stores/ui.ts` 通过 `.stardreamfly.com` 根域 Cookie `sdt-theme`、`localStorage`、`sdt:theme` 事件及窗口 `focus`/`visibilitychange` 与主站 `stardreamfly.com` 实时双向同步。

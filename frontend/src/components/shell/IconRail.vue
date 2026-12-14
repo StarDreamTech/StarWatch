@@ -14,9 +14,7 @@ const catalog = useCatalogStore()
 const auth = useAuthStore()
 const health = ref<Health | null>(null)
 
-const visibleModules = computed(() =>
-  MODULES.filter((item) => !item.adminOnly || auth.isAdmin),
-)
+const visibleModules = computed(() => MODULES.filter((item) => !item.adminOnly || auth.isAdmin))
 
 function select(id: string) {
   if (route.meta.module === id) ui.submenuCollapsed = false
@@ -52,7 +50,10 @@ onMounted(async () => {
       <span v-if="catalog.count(item.id) > 0" class="count">{{ catalog.count(item.id) }}</span>
     </RouterLink>
 
-    <div class="rail-status" :title="health?.mongo === 'ok' ? '调度器与 MongoDB 正常' : '调度器状态'">
+    <div
+      class="rail-status"
+      :title="health?.mongo === 'ok' ? '调度器与 MongoDB 正常' : '调度器状态'"
+    >
       <span class="rail-dot" :class="{ ok: health?.status === 'ok' }" />
       <span>{{ health?.status === 'ok' ? '引擎在线' : '连接检测中' }}</span>
     </div>

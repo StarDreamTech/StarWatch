@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue'
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import UserAvatar from '@/components/common/UserAvatar.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
@@ -86,7 +87,11 @@ async function toggleAdmin(row: AdminUserSummary) {
       body: JSON.stringify({ is_admin: !row.user.is_admin }),
     })
     row.user = updated
-    ui.flash(updated.is_admin ? `已将 ${updated.nickname} 设为管理员` : `已取消 ${updated.nickname} 的管理员权限`)
+    ui.flash(
+      updated.is_admin
+        ? `已将 ${updated.nickname} 设为管理员`
+        : `已取消 ${updated.nickname} 的管理员权限`,
+    )
     await loadAll()
   } catch (err) {
     ui.flash(err instanceof ApiError ? err.message : '更新权限失败')
@@ -218,6 +223,7 @@ onMounted(() => void loadAll())
             <tbody>
               <tr v-for="row in users" :key="row.user.id">
                 <td>
+                  <UserAvatar :user="row.user" />
                   <strong>{{ row.user.nickname }}</strong>
                   <span
                     v-if="row.user.is_admin"
@@ -290,8 +296,11 @@ onMounted(() => void loadAll())
           "
         >
           <div>
+            <UserAvatar :user="selected.user" />
             <h2 style="margin: 0; font-size: 15px">
-              用户详情：{{ selected.user.nickname }}（@{{ selected.user.handle || selected.user.sub }}）
+              用户详情：{{ selected.user.nickname }}（@{{
+                selected.user.handle || selected.user.sub
+              }}）
             </h2>
             <p class="hint" style="margin: 4px 0 0">
               ID: {{ selected.user.id }} · 注册于 {{ formatDateTime(selected.user.created_at) }}
@@ -321,7 +330,7 @@ onMounted(() => void loadAll())
                     <td>{{ task.name }}</td>
                     <td>{{ TASK_TYPE_LABEL[task.task_type] }}</td>
                     <td style="max-width: 320px; overflow: hidden; text-overflow: ellipsis">
-                      {{ task.request.url }}
+                      {{ task.request.url.split('?')[0] }}
                     </td>
                     <td>{{ task.enabled ? '启用' : '暂停' }}</td>
                     <td>

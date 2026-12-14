@@ -34,8 +34,6 @@ class Settings(BaseSettings):
     fetcher_base_url: str = "http://localhost:8081"
     fetcher_timeout_seconds: float = 120
     allow_private_networks: bool = False
-    run_retention_days: int = 30
-    notification_retention_days: int = 30
     auth_enabled: bool = False
     oauth_issuer: str = "https://api.stardreamfly.com"
     oauth_client_id: str = ""

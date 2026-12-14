@@ -1,3 +1,4 @@
+import { splitAddress, withParams, requestBodyFields, encodedForm } from './monitor'
 import type {
   AssertionKind,
   AssertionSpec,
@@ -21,6 +22,7 @@ export interface Pair {
 }
 
 export interface RuleDraft {
+  value_type?: 'text' | 'integer'
   name: string
   kind: ExtractorKind
   expression: string
@@ -45,6 +47,7 @@ export interface TaskDraft {
   schedule: string
   targetType: TargetType
   compareEnabled: boolean
+  logRetention: Task['log_retention']
   method: HttpMethod
   url: string
   timeoutSeconds: string
@@ -52,8 +55,10 @@ export interface TaskDraft {
   verifyTls: boolean
   headers: Pair[]
   query: Pair[]
+  originalSearch: string
   cookies: Pair[]
   bodyMode: BodyMode
+  importedBodyMode: BodyMode | null
   jsonText: string
   formPairs: Pair[]
   rawBody: string
@@ -114,6 +119,7 @@ export function emptyDraft(taskType: TaskType): TaskDraft {
     schedule: taskType === 'load_test' ? '0 * * * *' : 'every 5 minutes',
     targetType: taskType === 'page_change' ? 'html' : 'auto',
     compareEnabled: true,
+    logRetention: 'forever',
     method: 'GET',
     url: 'https://',
     timeoutSeconds: '30',
@@ -121,8 +127,10 @@ export function emptyDraft(taskType: TaskType): TaskDraft {
     verifyTls: true,
     headers: [],
     query: [],
+    originalSearch: '',
     cookies: [],
     bodyMode: 'none',
+    importedBodyMode: null,
     jsonText: '',
     formPairs: [],
     rawBody: '',
@@ -147,16 +155,7 @@ export function emptyDraft(taskType: TaskType): TaskDraft {
 
 export function draftFromTask(task: Task): TaskDraft {
   const request = task.request
-  let bodyMode: BodyMode = 'none'
-  let jsonText = ''
-  if (request.json_body !== null && request.json_body !== undefined) {
-    bodyMode = 'json'
-    jsonText = JSON.stringify(request.json_body, null, 2)
-  } else if (request.form_body) {
-    bodyMode = 'form'
-  } else if (request.raw_body) {
-    bodyMode = 'raw'
-  }
+  const address = splitAddress(request.url, request.query)
   const notifyOn: Record<NotifyCategory, boolean> = {
     change: task.notify.on.includes('change'),
     failure: task.notify.on.includes('failure'),
@@ -169,18 +168,17 @@ export function draftFromTask(task: Task): TaskDraft {
     schedule: task.schedule.expression,
     targetType: task.target_type ?? 'auto',
     compareEnabled: task.compare_enabled ?? true,
+    logRetention: task.log_retention ?? 'forever',
     method: request.method,
-    url: request.url,
+    url: address.url,
     timeoutSeconds: String(request.timeout_seconds),
     followRedirects: request.follow_redirects,
     verifyTls: request.verify_tls,
     headers: pairsFrom(request.headers),
-    query: pairsFrom(request.query),
+    query: address.query,
+    originalSearch: address.original,
     cookies: pairsFrom(request.cookies),
-    bodyMode,
-    jsonText,
-    formPairs: pairsFrom(request.form_body),
-    rawBody: request.raw_body ?? '',
+    ...requestBodyFields(request),
     requester: task.requester.name,
     proxyProvider: task.proxy.provider,
     ...proxyFieldsFromParams(task.proxy.params),
@@ -188,6 +186,7 @@ export function draftFromTask(task: Task): TaskDraft {
     proxyEndpoint: textParam(task.proxy.params, 'endpoint'),
     tags: task.tags ?? [],
     rules: task.extract_rules.map((rule) => ({
+      value_type: rule.value_type ?? 'text',
       name: rule.name,
       kind: rule.kind,
       expression: rule.expression,
@@ -263,10 +262,16 @@ export function payloadFromDraft(taskType: TaskType, draft: TaskDraft): DraftRes
   if (typeof timeout === 'string') return { ok: false, message: timeout }
 
   const headers = pairsToRecord(draft.headers, '请求头')
-  const query = pairsToRecord(draft.query, '查询参数')
+  let address: string
+  try {
+    address = withParams(url, draft.query, draft.originalSearch)
+    if (!/^https?:/.test(address)) throw new Error()
+  } catch {
+    return { ok: false, message: '请填写完整的 HTTP(S) 地址' }
+  }
   const cookies = pairsToRecord(draft.cookies, 'Cookie')
   if (typeof headers === 'string') return { ok: false, message: headers }
-  if (typeof query === 'string') return { ok: false, message: query }
+
   if (typeof cookies === 'string') return { ok: false, message: cookies }
 
   let jsonBody: unknown = null
@@ -276,23 +281,29 @@ export function payloadFromDraft(taskType: TaskType, draft: TaskDraft): DraftRes
     const text = draft.jsonText.trim()
     if (!text) return { ok: false, message: 'JSON 正文不能为空' }
     try {
-      jsonBody = JSON.parse(text) as unknown
+      const parsed = JSON.parse(text) as unknown
+      if (draft.importedBodyMode === 'json') rawBody = draft.jsonText
+      else jsonBody = parsed
     } catch {
       return { ok: false, message: 'JSON 正文无法解析' }
     }
   } else if (draft.bodyMode === 'form') {
-    const form = pairsToRecord(draft.formPairs, '表单字段')
-    if (typeof form === 'string') return { ok: false, message: form }
-    formBody = form
+    if (draft.importedBodyMode === 'form') {
+      rawBody = encodedForm(draft.formPairs, draft.rawBody)
+    } else {
+      const form = pairsToRecord(draft.formPairs, '表单字段')
+      if (typeof form === 'string') return { ok: false, message: form }
+      formBody = form
+    }
   } else if (draft.bodyMode === 'raw') {
     rawBody = draft.rawBody
   }
 
   const request: RequestSpec = {
     method: draft.method,
-    url,
+    url: address,
     headers,
-    query,
+    query: {},
     json_body: jsonBody,
     form_body: formBody,
     raw_body: rawBody,
@@ -329,6 +340,7 @@ export function payloadFromDraft(taskType: TaskType, draft: TaskDraft): DraftRes
       task_type: taskType,
       target_type: draft.targetType,
       compare_enabled: draft.compareEnabled,
+      log_retention: draft.logRetention,
       request,
       requester: { name: draft.requester, params: {} },
       proxy: proxy.config,
@@ -489,6 +501,7 @@ function collectRules(
       name,
       kind: draft.kind,
       expression,
+      value_type: draft.value_type ?? 'text',
       attribute: draft.attribute.trim() || null,
     })
   }
@@ -530,7 +543,13 @@ export function expressionPlaceholder(kind: ExtractorKind): string {
 
 export function defaultRule(targetType: TargetType): RuleDraft {
   if (targetType === 'json') {
-    return { name: 'JSON 内容', kind: 'jsonpath', expression: '$', attribute: '' }
+    return {
+      name: 'JSON 内容',
+      kind: 'jsonpath',
+      expression: '$',
+      attribute: '',
+      value_type: 'text',
+    }
   }
   if (targetType === 'text') {
     return { name: '正文', kind: 'regex', expression: '[\\s\\S]+', attribute: '' }

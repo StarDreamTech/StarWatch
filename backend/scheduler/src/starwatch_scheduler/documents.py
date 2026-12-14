@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from starwatch_core.schemas import Notification, Run, Snapshot, Task, User
 
 TASK_DATES = ("next_run_at", "last_run_at", "created_at", "updated_at")
-RUN_DATES = ("started_at", "finished_at", "created_at")
+RUN_DATES = ("started_at", "finished_at", "created_at", "expires_at")
 NOTE_DATES = ("created_at",)
 SNAPSHOT_DATES = ("updated_at",)
 USER_DATES = ("created_at", "last_login_at")

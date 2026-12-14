@@ -49,7 +49,7 @@ const rows = computed<TableRow[]>(() =>
     cells: {
       name: task.tags?.length ? `${task.name} · ${task.tags.join('、')}` : task.name,
       schedule: task.schedule.expression,
-      target: task.request.url,
+      target: task.request.url.split('?')[0],
       requester: task.requester.name,
       proxy: task.proxy.provider,
       state: task.running ? '运行中' : task.enabled ? '启用' : '停用',
@@ -138,6 +138,11 @@ async function run(task: Task) {
   busyId.value = task.id
   try {
     const result = await api<Run>(`/tasks/${task.id}/run`, { method: 'POST' })
+    if (!result.log_retained) {
+      ui.flash(result.summary + ' · 正常运行，按设置未保存日志')
+      await load()
+      return
+    }
     ui.flash('运行已完成')
     await router.push(`/runs/${result.id}`)
   } catch (caught) {
@@ -224,6 +229,13 @@ async function remove(task: Task) {
       <template #cell="{ row, column }">
         <template v-if="column.key === 'name'">
           <RouterLink :to="taskEditorPath(taskType, row.id)">{{ row.cells.name }}</RouterLink>
+          <RouterLink
+            v-if="taskById(row.id)?.extract_rules.some((r) => r.value_type === 'integer')"
+            class="badge"
+            data-tone="cyan"
+            :to="taskEditorPath(taskType, row.id)"
+            >数值趋势</RouterLink
+          >
           <p v-if="taskById(row.id)?.description" class="hint">
             {{ taskById(row.id)?.description }}
           </p>

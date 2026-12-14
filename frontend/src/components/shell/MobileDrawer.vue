@@ -8,9 +8,7 @@ import { useUiStore } from '@/stores/ui'
 const route = useRoute()
 const ui = useUiStore()
 const auth = useAuthStore()
-const visibleModules = computed(() =>
-  MODULES.filter((item) => !item.adminOnly || auth.isAdmin),
-)
+const visibleModules = computed(() => MODULES.filter((item) => !item.adminOnly || auth.isAdmin))
 </script>
 
 <template>

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import cast
 from uuid import uuid4
 
@@ -142,7 +142,27 @@ def _build_run(
     finished: datetime,
 ) -> Run:
     """把判定和抓取详情收成运行记录。"""
+    # 只有明确成功的请求允许舍弃日志，异常和部分失败的压测留作复盘。
+    normal = (
+        evaluation.outcome
+        in {Outcome.BASELINE, Outcome.CHANGED, Outcome.UNCHANGED, Outcome.SUCCESS}
+        and not (
+            envelope.error_type
+            or evaluation.error_type
+            or envelope.error_message
+            or evaluation.error_message
+        )
+        and not (
+            envelope.load
+            and (envelope.load.failed or envelope.load.blocked or envelope.load.timeouts)
+        )
+        and (envelope.status_code is None or envelope.status_code < 400)
+    )
     return Run(
+        log_retained=not (normal and task.log_retention == "errors_only"),
+        expires_at=finished + timedelta(days=30)
+        if normal and task.log_retention == "30d"
+        else None,
         id=str(uuid4()),
         owner_id=task.owner_id,
         task_id=task.id,
@@ -161,6 +181,14 @@ def _build_run(
         body=envelope.body,
         body_truncated=envelope.body_truncated,
         extracted=envelope.extracted,
+        metrics={
+            rule.name: int(envelope.extracted[rule.name][0])
+            for rule in task.extract_rules
+            if rule.value_type == "integer"
+            and envelope.extracted.get(rule.name)
+            and evaluation.outcome
+            in {Outcome.BASELINE, Outcome.CHANGED, Outcome.UNCHANGED, Outcome.SUCCESS}
+        },
         previous=previous,
         diff=evaluation.diff,
         load=envelope.load,

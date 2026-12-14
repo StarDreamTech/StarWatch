@@ -99,10 +99,7 @@ const uid = useId()
 
     <g transform="translate(256 256)">
       <g class="sw-rotor">
-        <path
-          d="M 0 0 L 11.7 -167.6 A 168 168 0 0 1 153.5 -68.3 Z"
-          :fill="`url(#${uid}-sweep)`"
-        />
+        <path d="M 0 0 L 11.7 -167.6 A 168 168 0 0 1 153.5 -68.3 Z" :fill="`url(#${uid}-sweep)`" />
         <line
           x1="0"
           y1="0"

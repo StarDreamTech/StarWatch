@@ -7,6 +7,7 @@ from typing import Protocol
 
 from starwatch_core.schemas import (
     AdminUserSummary,
+    MetricSample,
     Notification,
     Outcome,
     Run,
@@ -15,10 +16,37 @@ from starwatch_core.schemas import (
     Task,
     User,
 )
+from starwatch_scheduler.saved_requests import Collection, SavedItem
 
 
 class TaskRepository(Protocol):
     """任务、运行、快照、通知与用户的存储。"""
+
+    async def save_item(self, collection: Collection, owner: str | None, item: SavedItem) -> None:
+        """Insert once, even for concurrent identical runs."""
+
+    async def list_items(
+        self, collection: Collection, owner: str | None, offset: int, limit: int
+    ) -> list[SavedItem]:
+        """Read a page belonging only to this workspace."""
+
+    async def shared_template(self, item_id: str) -> SavedItem | None:
+        """Only templates can be accessed by link."""
+
+    async def delete_item(self, collection: Collection, owner: str | None, item_id: str) -> bool:
+        """Remove a private entry or revoke an owned share link."""
+
+    async def metric_samples(
+        self,
+        task_id: str,
+        owner: str | None,
+        limit: int,
+        *,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        offset: int = 0,
+    ) -> list[MetricSample]:
+        """从最新样本向前分页，按时间升序返回指定范围内的数值。"""
 
     async def setup(self) -> None:
         """建立连接和索引。"""
@@ -105,8 +133,17 @@ class TaskRepository(Protocol):
         limit: int,
         offset: int,
         owner_id: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        query: str | None = None,
     ) -> tuple[list[Run], int]:
         """分页列出运行记录。"""
+
+    async def delete_runs(self, ids: list[str], owner_id: str | None) -> int:
+        """只删除当前用户明确选中的运行日志，保留数值样本与最近一次成功快照。"""
+
+    async def available_runs(self, ids: list[str], owner_id: str | None) -> set[str]:
+        """检查通知关联的运行日志是否仍然存在。"""
 
     async def get_run(self, run_id: str) -> Run | None:
         """读取一条运行记录。"""

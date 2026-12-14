@@ -116,7 +116,10 @@ onMounted(() => void load())
           }}<span v-if="item.delivery_detail"> · {{ item.delivery_detail }}</span>
         </p>
         <div class="row-actions">
-          <RouterLink class="btn-ghost" :to="`/runs/${item.run_id}`">查看运行</RouterLink>
+          <RouterLink v-if="item.run_available" class="btn-ghost" :to="`/runs/${item.run_id}`"
+            >查看运行</RouterLink
+          >
+          <span v-else class="hint">关联日志未保存或已删除</span>
           <button v-if="!item.read" class="btn-ghost" type="button" @click="mark([item.id])">
             标为已读
           </button>

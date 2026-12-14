@@ -72,12 +72,7 @@ def create_app(
     elif settings.repository_backend == "memory":
         repository = MemoryRepository()
     else:
-        repository = MongoRepository(
-            settings.mongodb_uri,
-            settings.mongodb_db,
-            run_retention_days=settings.run_retention_days,
-            notification_retention_days=settings.notification_retention_days,
-        )
+        repository = MongoRepository(settings.mongodb_uri, settings.mongodb_db)
     fetch_client = fetcher or HttpxFetchClient(
         settings.fetcher_base_url,
         settings.fetcher_timeout_seconds,

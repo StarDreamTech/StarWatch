@@ -36,17 +36,6 @@ function resolveInitialTheme(): ThemeName {
   return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
 }
 
-function fixSdtCurrentNav() {
-  const startLink = document.querySelector('.sdt-links a[data-sdt="start"]')
-  const watchLink = document.querySelector('.sdt-links a[data-sdt="watch"]')
-  if (watchLink) {
-    startLink?.classList.remove('is-current')
-    startLink?.removeAttribute('aria-current')
-    watchLink.classList.add('is-current')
-    watchLink.setAttribute('aria-current', 'page')
-  }
-}
-
 export const useUiStore = defineStore('ui', () => {
   const theme = ref<ThemeName>('dark')
   const drawerOpen = ref(false)
@@ -79,14 +68,10 @@ export const useUiStore = defineStore('ui', () => {
     if (cookieTheme && cookieTheme !== theme.value) {
       applyTheme(cookieTheme, false)
     }
-    fixSdtCurrentNav()
   }
 
   function hydrateTheme() {
     applyTheme(resolveInitialTheme(), true)
-    fixSdtCurrentNav()
-    window.setTimeout(fixSdtCurrentNav, 120)
-    window.setTimeout(fixSdtCurrentNav, 600)
     if (listenersBound) return
     listenersBound = true
 
@@ -104,7 +89,10 @@ export const useUiStore = defineStore('ui', () => {
       if (document.visibilityState === 'visible') syncFromExternal()
     })
     window.addEventListener('storage', (event: StorageEvent) => {
-      if (event.key === SDT_THEME_KEY && (event.newValue === 'light' || event.newValue === 'dark')) {
+      if (
+        event.key === SDT_THEME_KEY &&
+        (event.newValue === 'light' || event.newValue === 'dark')
+      ) {
         applyTheme(event.newValue, false)
       }
     })

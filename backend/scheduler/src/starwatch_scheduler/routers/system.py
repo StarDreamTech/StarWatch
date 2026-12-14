@@ -85,6 +85,27 @@ _AGENT_TOOLS = (
         name="debug_request", method="POST", path="/api/debug/run", summary="多请求库各试跑一次"
     ),
     AgentTool(
+        name="debug_history",
+        method="GET",
+        path="/api/debug/saved/history",
+        summary="查看当前账号的试跑历史",
+    ),
+    AgentTool(
+        name="preview_json",
+        method="POST",
+        path="/api/debug/preview",
+        summary="从样本验证 JSONPath 和整数提取",
+    ),
+    AgentTool(
+        name="monitor_templates",
+        method="GET",
+        path="/api/debug/saved/templates",
+        summary="查看自己创建的模板",
+    ),
+    AgentTool(
+        name="task_metrics", method="GET", path="/api/tasks/{id}/metrics", summary="读取数值趋势"
+    ),
+    AgentTool(
         name="export_request_code",
         method="POST",
         path="/api/debug/code",
@@ -139,6 +160,13 @@ async def list_notifications(
         unread_only=unread_only,
         owner_id=owner_scope(request, user),
     )
+    if items:
+        available = await _repo(request).available_runs(
+            [item.run_id for item in items], owner_scope(request, user)
+        )
+        items = [
+            item.model_copy(update={"run_available": item.run_id in available}) for item in items
+        ]
     return Page(items=items, total=total, limit=limit, offset=offset)
 
 

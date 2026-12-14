@@ -12,7 +12,16 @@ import type { Pair } from '@/lib/taskDraft'
 import { useUiStore } from '@/stores/ui'
 import type { FetchEnvelope, HttpMethod, RequestSpec } from '@/types/api'
 
-type Library = 'requests' | 'httpx' | 'curl_cffi'
+import {
+  splitAddress,
+  encodedForm,
+  requestBodyFields,
+  withParams,
+  formattedBody,
+  type HistoryEntry,
+  type Library,
+} from '@/lib/monitor'
+import SavedRequests from '@/components/common/SavedRequests.vue'
 interface Result {
   response: FetchEnvelope
   links: string[]
@@ -30,11 +39,13 @@ const query = ref<Pair[]>([])
 const bodyMode = ref('none')
 const body = ref('')
 const form = ref<Pair[]>([])
-const importedForm = ref<{ text: string; pairs: string } | null>(null)
+const importedForm = ref<string>()
 const timeout = ref(15)
 const follow = ref(true)
 const verify = ref(true)
-const selected = ref<Library[]>([...libraries])
+const selected = ref<Library[]>(['requests'])
+const shelf = ref<'history' | 'templates' | null>(null)
+const original = ref('')
 const editorTab = ref('headers')
 const outputTab = ref('body')
 const results = ref<Result[]>([])
@@ -55,13 +66,24 @@ const result = computed(() =>
 const changed = computed(() => results.value.length > 0 && runRevision.value !== revision.value)
 const pairs = (value: Record<string, string>) =>
   Object.entries(value).map(([key, value]) => ({ key, value }))
-watch(url, (value) => {
+const removable = (row: Pair) =>
+  ['cookie', 'referer', 'referrer'].includes(row.key.trim().toLowerCase())
+function clearBrowserHeaders() {
+  headers.value = headers.value.filter((row) => !removable(row))
+  cookies.value = []
+}
+function splitPastedUrl() {
+  if (!url.value.includes('?')) return
   try {
-    query.value = [...new URL(value).searchParams].map(([key, value]) => ({ key, value }))
+    const parsed = splitAddress(url.value)
+    url.value = parsed.url
+    original.value = parsed.original
+    query.value = parsed.query
+    editorTab.value = 'query'
   } catch {
-    query.value = []
+    return
   }
-})
+}
 watch(
   [url, method, headers, cookies, query, bodyMode, body, form, timeout, follow, verify],
   () => {
@@ -87,15 +109,8 @@ function record(rows: Pair[], title: string) {
 }
 
 function specification(): RequestSpec {
-  const address = new URL(url.value)
+  const address = new URL(withParams(url.value, query.value, original.value))
   if (!['http:', 'https:'].includes(address.protocol)) throw new Error('只支持 HTTP(S) URL')
-  const currentQuery = query.value
-    .filter((row) => row.key || row.value)
-    .map((row) => [row.key, row.value])
-  if (JSON.stringify([...address.searchParams]) !== JSON.stringify(currentQuery)) {
-    address.search = ''
-    for (const [key, value] of currentQuery) address.searchParams.append(key, value)
-  }
   const requestHeaders = record(headers.value, '请求头')
   let raw: string | null = null
   if (bodyMode.value === 'json') {
@@ -104,12 +119,7 @@ function specification(): RequestSpec {
     if (!Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type'))
       requestHeaders['Content-Type'] = 'application/json'
   } else if (bodyMode.value === 'form') {
-    raw =
-      importedForm.value?.pairs === JSON.stringify(form.value)
-        ? importedForm.value.text
-        : new URLSearchParams(
-            form.value.filter((row) => row.key || row.value).map((row) => [row.key, row.value]),
-          ).toString()
+    raw = encodedForm(form.value, importedForm.value)
     if (!Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type'))
       requestHeaders['Content-Type'] = 'application/x-www-form-urlencoded'
   } else if (bodyMode.value === 'raw') raw = body.value
@@ -136,32 +146,8 @@ async function importRequest() {
       method: 'POST',
       body: JSON.stringify({ text: source.value }),
     })
-    url.value = spec.url
-    method.value = spec.method
-    headers.value = pairs(spec.headers)
-    cookies.value = pairs(spec.cookies)
-    timeout.value = Math.min(spec.timeout_seconds, 30)
-    follow.value = spec.follow_redirects
-    verify.value = spec.verify_tls
-    const contentType =
-      Object.entries(spec.headers).find(([key]) => key.toLowerCase() === 'content-type')?.[1] ?? ''
-    body.value = spec.raw_body ?? ''
-    bodyMode.value =
-      spec.raw_body === null
-        ? 'none'
-        : contentType.includes('application/json')
-          ? 'json'
-          : contentType.includes('application/x-www-form-urlencoded')
-            ? 'form'
-            : 'raw'
-    form.value =
-      bodyMode.value === 'form'
-        ? [...new URLSearchParams(body.value)].map(([key, value]) => ({ key, value }))
-        : []
-    importedForm.value =
-      bodyMode.value === 'form' ? { text: body.value, pairs: JSON.stringify(form.value) } : null
-    editorTab.value = spec.raw_body === null ? 'headers' : 'body'
-    results.value = []
+    applyRequest(spec)
+    source.value = ''
   } catch (caught) {
     error.value = message(caught)
   } finally {
@@ -169,6 +155,36 @@ async function importRequest() {
   }
 }
 
+function applyRequest(spec: RequestSpec) {
+  const parsed = splitAddress(spec.url, spec.query)
+  url.value = parsed.url
+  query.value = parsed.query
+  original.value = parsed.original
+  method.value = spec.method
+  headers.value = pairs(spec.headers)
+  cookies.value = pairs(spec.cookies)
+  timeout.value = Math.min(spec.timeout_seconds, 30)
+  follow.value = spec.follow_redirects
+  verify.value = spec.verify_tls
+  const data = requestBodyFields(spec)
+  bodyMode.value = data.bodyMode
+  body.value = data.bodyMode === 'json' ? data.jsonText : data.rawBody
+  form.value = data.formPairs
+  importedForm.value = data.importedBodyMode === 'form' ? data.rawBody : undefined
+  editorTab.value = bodyMode.value !== 'none' ? 'body' : query.value.length ? 'query' : 'headers'
+  results.value = []
+  code.value = ''
+  error.value = ''
+}
+function restore(entry: HistoryEntry) {
+  applyRequest(entry.request)
+  source.value = ''
+  shelf.value = null
+  selected.value = [...entry.libraries]
+  activeLibrary.value = selected.value[0]
+  codeLibrary.value = selected.value[0]
+  ui.flash(entry.redacted ? '已恢复，敏感字段需重新填写' : '已导入历史请求')
+}
 function message(caught: unknown) {
   return caught instanceof Error ? caught.message : '操作失败'
 }
@@ -179,12 +195,15 @@ async function run() {
     if (!selected.value.length) throw new Error('至少选择一个请求库')
     running.value = true
     const startedRevision = revision.value
+    shelf.value = null
     results.value = await api<Result[]>('/debug/run', {
       method: 'POST',
       body: JSON.stringify({ request: spec, libraries: selected.value, extract_links: true }),
     })
     runRevision.value = startedRevision
-    activeLibrary.value = results.value[0]?.response.requester as Library
+    activeLibrary.value = (
+      results.value.find((r) => r.response.outcome === 'success') ?? results.value[0]
+    ).response.requester as Library
     outputTab.value = 'body'
   } catch (caught) {
     error.value = message(caught)
@@ -226,7 +245,11 @@ function download(text: string, name: string) {
 }
 async function saveMonitor() {
   try {
-    handoffDebugRequest(specification(), activeLibrary.value)
+    handoffDebugRequest(
+      specification(),
+      result.value ? activeLibrary.value : (selected.value[0] ?? 'requests'),
+      changed.value ? undefined : result.value?.response,
+    )
     await router.push('/pages/new')
   } catch (caught) {
     error.value = message(caught)
@@ -241,12 +264,33 @@ async function saveMonitor() {
     :icon="FlaskConical"
     accent="cyan"
   >
-    <template #actions
-      ><button class="btn-ghost" :disabled="!url || running" @click="saveMonitor">
+    <template #actions>
+      <button
+        class="btn-ghost"
+        :disabled="running"
+        @click="shelf = shelf === 'history' ? null : 'history'"
+      >
+        请求历史
+      </button>
+      <button class="btn-ghost" @click="shelf = shelf === 'templates' ? null : 'templates'">
+        监控模板
+      </button>
+      <button
+        :class="result ? 'btn-primary' : 'btn-ghost'"
+        :disabled="!url || running"
+        @click="saveMonitor"
+      >
         <Save :size="14" />转为监控
       </button></template
     >
     <div v-if="error" class="banner banner-danger" role="alert">{{ error }}</div>
+    <SavedRequests
+      v-if="shelf"
+      :key="shelf"
+      :collection="shelf"
+      @restore="restore"
+      @close="shelf = null"
+    />
     <section class="card debug-import">
       <label class="field"
         ><span>URL / cURL</span
@@ -265,8 +309,15 @@ async function saveMonitor() {
     <div class="debug-workspace">
       <section class="card debug-request">
         <div class="debug-section-title">
-          <strong>请求配置</strong><span class="hint">每库独立会话 · 单次执行</span>
+          <strong>请求配置</strong><span class="hint">试跑后自动去重保存 · 过滤常见凭据</span>
         </div>
+        <button
+          v-if="headers.some(removable) || cookies.length"
+          class="btn-ghost"
+          @click="clearBrowserHeaders"
+        >
+          移除 Cookie 和 Referer
+        </button>
         <div class="debug-address">
           <select v-model="method" class="control" aria-label="请求方法">
             <option v-for="item in HTTP_METHODS" :key="item">{{ item }}</option></select
@@ -275,6 +326,7 @@ async function saveMonitor() {
             class="control mono"
             aria-label="请求 URL"
             placeholder="https://example.com"
+            @change="splitPastedUrl"
           />
         </div>
         <nav class="debug-tabs" aria-label="请求编辑">
@@ -365,8 +417,8 @@ async function saveMonitor() {
           </button>
         </div>
         <p class="hint">
-          curl_cffi 使用 Chrome TLS 指纹；HTTP
-          响应成功后仍需核对目标内容。请求和凭证仅在当前页面内存中保留。
+          curl_cffi 使用 Chrome TLS 指纹；HTTP 响应成功后仍需核对目标内容。试跑配置存入历史，Cookie
+          和常见认证字段会被移除。请先检查正文中是否含有隐私信息。
         </p>
       </section>
       <section class="card debug-response">
@@ -449,7 +501,10 @@ async function saveMonitor() {
             <p v-else class="debug-placeholder">按当前编辑配置生成可运行的 Python 代码。</p>
           </template>
           <template v-else-if="result">
-            <p class="debug-final-url mono">{{ result.response.final_url }}</p>
+            <details v-if="result.response.final_url" class="debug-final-url mono">
+              <summary>{{ result.response.final_url.split('?')[0] }} · 完整地址</summary>
+              {{ result.response.final_url }}
+            </details>
             <p v-if="result.response.error_message" class="banner banner-danger">
               {{ result.response.error_message }}
             </p>
@@ -457,7 +512,7 @@ async function saveMonitor() {
               ><p v-if="result.response.body_truncated" class="hint">
                 正文已截断，仅显示前 200000 字符。
               </p>
-              <pre class="pre mono">{{ result.response.body || '（无正文）' }}</pre>
+              <pre class="pre mono">{{ formattedBody(result.response.body) || '（无正文）' }}</pre>
             </template>
             <pre v-else-if="outputTab === 'headers'" class="pre mono">{{
               JSON.stringify(result.response.headers, null, 2)

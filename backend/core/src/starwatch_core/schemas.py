@@ -172,8 +172,16 @@ class ExtractRule(_StrictModel):
 
     name: str = Field(min_length=1, max_length=NAME_MAX_LENGTH)
     kind: ExtractorKind
+    value_type: Literal["text", "integer"] = "text"
     expression: str = Field(min_length=1, max_length=EXPRESSION_MAX_LENGTH)
     attribute: str | None = Field(default=None, max_length=FIELD_NAME_MAX_LENGTH)
+
+
+class MetricSample(_StrictModel):
+    """Numeric fields from a successful run, without headers or body."""
+
+    started_at: datetime
+    metrics: dict[str, int]
 
 
 class AssertionSpec(_StrictModel):
@@ -221,6 +229,9 @@ class NotifySpec(_StrictModel):
     on: list[NotifyCategory] = Field(default_factory=_default_notify_on)
 
 
+LogRetention = Literal["forever", "30d", "errors_only"]
+
+
 class TaskCreate(_StrictModel):
     """创建任务的请求体。schedule 在服务层解析。"""
 
@@ -231,6 +242,7 @@ class TaskCreate(_StrictModel):
     task_type: TaskType
     target_type: TargetType = "auto"
     compare_enabled: bool = True
+    log_retention: LogRetention = "forever"
     request: RequestSpec
     requester: RequesterConfig = Field(default_factory=RequesterConfig)
     proxy: ProxyConfig = Field(default_factory=ProxyConfig)
@@ -268,6 +280,7 @@ class Task(_StrictModel):
     task_type: TaskType
     target_type: TargetType = "auto"
     compare_enabled: bool = True
+    log_retention: LogRetention = "forever"
     request: RequestSpec
     requester: RequesterConfig
     proxy: ProxyConfig
@@ -399,6 +412,9 @@ class Run(_StrictModel):
     body: str = ""
     body_truncated: bool = False
     extracted: dict[str, list[str]] = Field(default_factory=dict)
+    metrics: dict[str, int] = Field(default_factory=dict)
+    log_retained: bool = True
+    expires_at: datetime | None = None
     previous: dict[str, list[str]] | None = None
     diff: DiffResult | None = None
     load: LoadSummary | None = None
@@ -409,6 +425,8 @@ class Run(_StrictModel):
 
 class RunSummary(_StrictModel):
     """运行列表使用的轻量投影。"""
+
+    expires_at: datetime | None = None
 
     id: str
     owner_id: str | None = None
@@ -440,6 +458,7 @@ class Notification(_StrictModel):
     task_id: str
     task_name: str
     run_id: str
+    run_available: bool = True
     category: NotifyCategory
     outcome: Outcome
     title: str
@@ -541,6 +560,7 @@ class AuthConfig(_StrictModel):
 def summarize_run(run: Run) -> RunSummary:
     """从完整运行记录生成列表项。"""
     return RunSummary(
+        expires_at=run.expires_at,
         id=run.id,
         owner_id=run.owner_id,
         task_id=run.task_id,

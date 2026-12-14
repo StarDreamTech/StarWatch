@@ -157,7 +157,12 @@ export const MODULES: NavModule[] = [
     icon: ShieldCheck,
     adminOnly: true,
     children: [
-      { name: '用户与全局监管', description: '查看所有用户、任务和运行记录', to: '/admin', icon: ShieldCheck },
+      {
+        name: '用户与全局监管',
+        description: '查看所有用户、任务和运行记录',
+        to: '/admin',
+        icon: ShieldCheck,
+      },
     ],
   },
   {
@@ -168,7 +173,12 @@ export const MODULES: NavModule[] = [
     to: '/welcome',
     icon: Sparkles,
     children: [
-      { name: '架构原理与定价', description: '五阶引擎、交互沙盘与版本方案', to: '/welcome', icon: Sparkles },
+      {
+        name: '架构原理与定价',
+        description: '五阶引擎、交互沙盘与版本方案',
+        to: '/welcome',
+        icon: Sparkles,
+      },
     ],
   },
 ]

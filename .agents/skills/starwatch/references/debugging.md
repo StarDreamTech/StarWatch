@@ -1,7 +1,6 @@
-# 请求调试台与页面密度
+# 请求调试台与分步监控
 
-沿用 Vue 3/TypeScript＋FastAPI＋MongoDB，Go/PostgreSQL 迁移暂缓。
-本轮实现不更换数据库、不改旧任务字段。
+前端采用 Vue 3、TypeScript、Pinia、Vue Router 和 Vite，后端使用 FastAPI 与 MongoDB。 `[2026-12-14 | Codex | GPT-6]`
 
 ## 已实现
 
@@ -9,16 +8,23 @@
 - `requests` 与 `curl_cffi` 已接通真实网络请求，同步库使用线程；httpx 继续使用异步客户端。每次使用独立会话，明确直连，不使用环境代理；URL 上已有查询与模型 query 合并。源码：`backend/core/src/starwatch_core/requesters.py`。
 - 导入不运行 shell、不读取文件；未支持选项返回 422，不静默忽略。代码从编辑后的 RequestSpec 生成；curl_cffi 使用 Chrome TLS 指纹。源码：`backend/core/src/starwatch_core/debugging.py`。
 - 调度器新增 `/api/debug/import`、`/run`、`/code`，试跑沿用已有 FetchClient→抓取器链路，不创建任务或运行记录。最多三个不同库，各一次；调试并发槽位为 3；单请求配置超时最多 30 秒，正文预览最多 200000 字符、链接最多 1000 条。HTTP 成功仍需要用户核对内容。源码：`backend/scheduler/src/starwatch_scheduler/routers/debug.py`。
-- 「转为监控」通过内存带入现有任务表单，默认不启用调度；用户填写并保存前不写任务。源码：`frontend/src/lib/debugTransfer.ts`、`frontend/src/views/TaskFormView.vue`。
+- 试跑时按用户、请求和所选库在 MongoDB 的 `saved_requests` 去重。仅保存过滤过常见凭据的配置。历史可分页恢复、删除，恢复不会自动发送。`backend/scheduler/src/starwatch_scheduler/saved_requests.py`、`routers/debug.py` 和 `frontend/src/components/common/SavedRequests.vue` 负责这条流程。 `[2026-12-14 | Codex | GPT-6]`
+- `frontend/src/views/TaskFormView.vue` 将内容监控拆分为确认请求、提取字段、设置计划。`lib/debugTransfer.ts` 在内存传递请求与试跑样本。调试台转入默认停用调度。`lib/monitor.ts` 统一解析 Params 和请求体。`JsonFields.vue` 配合 `POST /api/debug/preview` 预览 JSONPath，和采集共用整数校验。 `[2026-12-14 | Codex | GPT-6]`
+- `ExtractRule.value_type` 默认 text。integer 要求单个 JavaScript 安全整数。成功采集的整数和采集时间独立写入无 TTL 的 `metric_samples`，包含未变化样本。`mongo_store.py` 在升级时按运行 ID 幂等补入现存 `Run.metrics`，完成后记录 `schema_migrations.metric_samples_v1`。曲线保留全部样本。`MetricCharts.vue` 和 `lib/metricSeries.ts` 按本地日历计算近 1 个月、近 3 个月、近 1 年或全部，调用 `GET /api/tasks/{task_id}/metrics`，用带时区的 `since`、`until` 限定时间，按 `limit` 和 `offset` 分页读取。 `[2026-12-14 | Codex | GPT-6]`
+- `/pages/new?template=bilibili` 接收 UID，预置粉丝数和关注数两个整数，每 24 小时一次。`ShareTemplate.vue` 只分享公开 HTTPS GET 端点、一个输入参数名、显示名、请求库和 JSONPath 规则。所有者可撤销链接。 `[2026-12-14 | Codex | GPT-6]`
 - 公共样式收紧内外边距、卡片圆角、表格行和控件；152px 导航文字常显，单子项模块隐藏二级栏；调试台桌面双栏、小屏单栏。源码：`frontend/src/styles/theme.css`、`components/shell/SubMenu.vue`。
+
+## 日志留存与删除
+
+- `SchedulePanel.vue` 绑定任务 `log_retention`，默认 `forever`。`executor.py` 为 `30d` 的正常运行设置到期时间，`errors_only` 跳过正常运行日志写入。异常和部分失败的压测保留。曲线样本与最后一次成功对比快照独立写入。修改设置只影响新运行。 `[2026-12-15 | Codex | GPT-6]`
+- `RunListView.vue` 支持任务名、结果和本地日期区间，时间范围为左闭右开。`POST /api/runs/delete` 要求非空 ID 列表和显式确认，数据库按所有者和 ID 删除。通知在读取时检查相应运行是否仍在。EgoLite 已验证筛选、取消和确认删除两条临时日志。 `[2026-12-15 | Codex | GPT-6]`
 
 ## 验证与边界
 
-- `uv run pytest` 59 项通过；新增 12 项使用真实本地 HTTP 回显服务，覆盖三个库真实发送和导出代码执行、重复 query/form、重定向、超时、403、200 验证码、链接去重、API 与零任务写入。
-- 后端 Ruff、mypy，前端 lint 和生产构建通过。
-- Ego Lite 实测：导入 cURL→编辑头/表单→三库返回 200→生成代码；原始 `%20` 编码保留；链接绝对化、去重；转为监控表单正确回填；390px 手机宽度无页面横向溢出。
+- 后端 73 项测试、Ruff、mypy、前端 lint、类型检查与构建通过。EgoLite 验证 cURL 导入、历史去重与恢复、模板、三次手动采集和两条独立曲线。390px 视口无页面横向溢出。调度器重启后历史、模板及数值样本仍可用。独立 MongoDB 测试库中移除模拟运行日志并重启后，全部 2151 个样本仍能按时间分页读取。 `[2026-12-15 | Codex | GPT-6]`
+- 本机代理可能把 B 站域名映射到保留地址，抓取器会拒绝。本次本地测试仅在抓取进程内使用公开 DNS 解析该域名，保留 TLS 和地址校验，仓库未写入该配置。 `[2026-12-14 | Codex | GPT-6]`
 - 外网 HTTPS 示例请求中，requests、httpx 返回 200；curl_cffi 返回本机证书链校验失败。保留 TLS 校验，未绕过；本地 HTTP 三库均通过。这不代表任意网站可采集。
 - multipart 文件上传、重复 Header、浏览器渲染尚未接通。JSON/表单/原文与常用浏览器 cURL 可用；未知 cURL 选项明确报错。
-- 现有 FastAPI TestClient 依赖发出 httpx 弃用提示，不影响本次 59 项测试结果。
+- 现有 FastAPI TestClient 依赖发出 httpx 弃用提示。
 
 [2026-12-06 | OpenBot / Codex | GPT-6]

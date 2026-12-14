@@ -85,6 +85,18 @@ class XPathExtractor:
         return normalize_lines(values)[:MAX_EXTRACT_MATCHES]
 
 
+def typed_values(rule: ExtractRule, values: list[str]) -> list[str]:
+    """Integer fields require one exact JS-safe integer. Preserve the snapshot wire format."""
+    if rule.value_type == "text":
+        return values
+    if len(values) != 1 or not re.fullmatch(r"[+-]?[0-9]+", values[0]):
+        raise ExtractError(f"「{rule.name}」需要一个整数，请检查路径与字段类型")
+    value = int(values[0])
+    if abs(value) > 2**53 - 1:
+        raise ExtractError(f"「{rule.name}」超出可绘制的整数范围")
+    return [str(value)]
+
+
 class JsonPathExtractor:
     """用 JSONPath 从 JSON 正文取值。"""
 

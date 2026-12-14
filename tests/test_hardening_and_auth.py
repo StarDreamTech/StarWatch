@@ -290,6 +290,73 @@ def test_stardream_oauth_isolation_and_admin_dashboard() -> None:
         assert bob.delete(f"/api/tasks/{alice_task_id}").status_code == 404
         assert bob.get("/api/admin/users").status_code == 403
 
+        assert bob.get(f"/api/tasks/{alice_task_id}/metrics").status_code == 404
+        own_run = alice.post(f"/api/tasks/{alice_task_id}/run").json()
+        body = {"ids": [own_run["id"]], "confirmed": True}
+        assert anon.post("/api/runs/delete", json=body).status_code == 401
+        assert bob.post("/api/runs/delete", json=body).json() == {"deleted": 0}
+        assert alice.get("/api/runs/" + own_run["id"]).status_code == 200
+        assert alice.post("/api/runs/delete", json=body).json() == {"deleted": 1}
+        assert anon.get("/api/debug/saved/history").status_code == 401
+        payload = {
+            "request": {
+                "url": "https://example.org/data?id=1&id=2&access_token=private",
+                "headers": {"Authorization": "private", "Accept": "application/json"},
+                "cookies": {"sid": "private"},
+                "raw_body": '{"user":{"password":"private"}}',
+            },
+            "libraries": ["requests", "httpx"],
+        }
+        assert alice.post("/api/debug/run", json=payload).status_code == 200
+        payload["libraries"].reverse()
+        assert alice.post("/api/debug/run", json=payload).status_code == 200
+        history = "/api/debug/saved/history"
+        items = alice.get(history).json()
+        assert len(items) == 1 and items[0]["redacted"]
+        assert "private" not in str(items)
+        assert items[0]["request"]["url"] == "https://example.org/data?id=1&id=2"
+        assert items[0]["request"]["headers"] == {"Accept": "application/json"}
+        assert alice.get("/api/debug/templates/" + items[0]["id"]).status_code == 404
+        assert bob.get(history).json() == []
+        assert bob.delete(history + "/" + items[0]["id"]).status_code == 404
+        payload["request"]["url"] = "https://example.org/data?id=2"
+        alice.post("/api/debug/run", json=payload)
+        assert len(alice.get(history).json()) == 2
+        assert alice.delete(history + "/" + items[0]["id"]).status_code == 204
+        assert len(alice.get(history).json()) == 1
+        template = {
+            "name": "公开统计",
+            "label": "账号编号",
+            "endpoint": "https://example.org/stat",
+            "parameter": "vmid",
+            "rules": [
+                {
+                    "kind": "jsonpath",
+                    "name": "粉丝",
+                    "expression": "$.data.follower",
+                    "value_type": "integer",
+                }
+            ],
+        }
+        path = "/api/debug/templates"
+        for invalid in (
+            {"cookies": {"sid": "private"}},
+            {"endpoint": "https://example.org/?id=1"},
+            {"parameter": "api_key"},
+            {"endpoint": "https://name:private@example.org"},
+        ):
+            assert alice.post(path, json={**template, **invalid}).status_code == 422
+        item = alice.post(path, json=template)
+        assert item.status_code == 201, item.text
+        link = path + "/" + item.json()["id"]
+        assert anon.get(link).status_code == 401
+        assert bob.get(link).json()["rules"][0]["value_type"] == "integer"
+        assert not bob.get("/api/debug/saved/templates").json()
+        owned = "/api/debug/saved/templates/" + item.json()["id"]
+        assert bob.delete(owned).status_code == 404
+        assert alice.delete(owned).status_code == 204
+        assert bob.get(link).status_code == 404
+
         # Admin 登录：可查看全局统计、所有用户、其他用户任务与管理状态
         _oauth_login_client(admin, "code_admin")
         assert admin.get("/api/auth/me").json()["is_admin"] is True

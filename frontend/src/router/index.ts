@@ -185,7 +185,7 @@ const router = createRouter({
       component: () => import('@/views/RunListView.vue'),
       meta: {
         title: '运行记录',
-        description: '每次执行都保留结果。拦截、空页面和超时不会被写成无变化。',
+        description: '按任务、结果和日期筛选。可勾选日志并确认删除，数值曲线不受影响。',
         module: 'runs',
         crumbs: ['运行记录'],
       },

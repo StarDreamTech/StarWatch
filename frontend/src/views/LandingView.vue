@@ -93,14 +93,55 @@ const bentoFeatures = [
 ]
 
 const comparisonRows = [
-  { label: '部署与维护方式', community: '自有服务器 Docker Compose', starter: '星梦云免运维即开即用', pro: '星梦云高优集群 + 专属配额' },
-  { label: '账号与权限隔离', community: '本地免登或自行配置 OAuth', starter: '星梦启航 OAuth 2.0 多租户隔离', pro: '星梦账号 + Pro/Max VIP 权益互通' },
-  { label: '活跃监控任务上限', community: '不限（取决于自有硬件）', starter: '最多 20 个活跃任务', pro: '最多 200 个活跃任务' },
-  { label: '最短巡检时间粒度', community: '5 秒（环境变量可控）', starter: '1 分钟', pro: '15 秒高频秒级巡检' },
-  { label: '三引擎请求调试台 (/debug)', community: '完整支持', starter: '完整支持', pro: '完整支持 + 更高并发槽位' },
-  { label: '提取管道 (CSS/XPath/JSONPath/MD)', community: '全量内置稳定提取器', starter: '全量内置稳定提取器', pro: '全量内置 + 可选 AI 语义清洗' },
-  { label: '短时饱和微压测 (Load Test)', community: '支持（受本机带宽限制）', starter: '基础探活与小批量验证', pro: '最高 50 并发 / 100 QPS 压测' },
-  { label: '历史快照与运行记录保留', community: '默认 30 天 TTL（可自定义）', starter: '30 天自动归档与版本对比', pro: '90 天长周期版本时光机' },
+  {
+    label: '部署与维护方式',
+    community: '自有服务器 Docker Compose',
+    starter: '星梦云免运维即开即用',
+    pro: '星梦云高优集群 + 专属配额',
+  },
+  {
+    label: '账号与权限隔离',
+    community: '本地免登或自行配置 OAuth',
+    starter: '星梦启航 OAuth 2.0 多租户隔离',
+    pro: '星梦账号 + Pro/Max VIP 权益互通',
+  },
+  {
+    label: '活跃监控任务上限',
+    community: '不限（取决于自有硬件）',
+    starter: '最多 20 个活跃任务',
+    pro: '最多 200 个活跃任务',
+  },
+  {
+    label: '最短巡检时间粒度',
+    community: '5 秒（环境变量可控）',
+    starter: '1 分钟',
+    pro: '15 秒高频秒级巡检',
+  },
+  {
+    label: '三引擎请求调试台 (/debug)',
+    community: '完整支持',
+    starter: '完整支持',
+    pro: '完整支持 + 更高并发槽位',
+  },
+  {
+    label: '提取管道 (CSS/XPath/JSONPath/MD)',
+    community: '全量内置稳定提取器',
+    starter: '全量内置稳定提取器',
+    pro: '全量内置 + 可选 AI 语义清洗',
+  },
+  {
+    label: '短时饱和微压测 (Load Test)',
+    community: '支持（受本机带宽限制）',
+    starter: '基础探活与小批量验证',
+    pro: '最高 50 并发 / 100 QPS 压测',
+  },
+  { label: '整数指标曲线', community: '永久保留', starter: '永久保留', pro: '永久保留' },
+  {
+    label: '响应正文与运行日志',
+    community: '按任务设置',
+    starter: '按任务设置',
+    pro: '按任务设置',
+  },
 ]
 
 const faqs = [
@@ -114,15 +155,15 @@ const faqs = [
   },
   {
     q: '请求调试台（/debug）导入 cURL 安全吗？会不会在后台执行 Shell？',
-    a: '完全不执行任何 Shell，也不读取 @本地文件。星哨在核心库中实现了严格的纯文本词法解析器，遇到未知危险参数会直接返回 422 提示；调试过程零数据库写入，试跑满意后可一键生成 Python 代码或带入监控表单。',
+    a: '完全不执行任何 Shell，也不读取 @本地文件。星哨在核心库中实现了严格的纯文本词法解析器，遇到未知危险参数会直接返回 422 提示；试跑会保存去重后的请求配置，并过滤常见认证字段。请在发送前检查私密信息。可从历史恢复请求、生成 Python 代码或转为监控。',
   },
   {
     q: '云托管版如何登录？需要单独注册星哨账号吗？',
     a: '无需单独注册！星哨已原生接入「星梦启航 OAuth 2.0（PKCE S256）」统一身份认证，直接用您的星梦账号一键授权即可登录，所有任务、运行记录与站内通知均按账号严格隔离。如果您倾向完全私有化，也可以基于 MIT 协议用 Docker Compose 自托管部署。',
   },
   {
-    q: '历史运行正文会不会把服务器磁盘撑满？',
-    a: '不会。星哨对单次保存正文实施有界截断保护，并在 MongoDB 层自动维护可配置的 TTL 过期清理索引（默认保留 30 天），在 4C4G 轻量云主机上也能长期稳定运行。',
+    q: '历史数据会自动删除吗？',
+    a: '正常日志和响应正文默认永久保留，可按任务改为保留 30 天或仅保留异常。异常日志、数值曲线和站内通知不会自动删除。每次最多保存 20 万字符的响应正文，超出时会标记截断。自托管时请定期检查磁盘空间并备份数据库。',
   },
 ]
 </script>
@@ -218,7 +259,10 @@ const faqs = [
           <div class="lp-sec-head">
             <span class="lp-eyebrow"><Crown :size="14" /> PRICING & EDITIONS</span>
             <h2>开源自托管永久免费，星梦云托管即开即用</h2>
-            <p>代码基于 MIT 协议完全开源；不想折腾服务器与数据库？直接用星梦启航账号一键登录云托管实例。</p>
+            <p>
+              代码基于 MIT
+              协议完全开源；不想折腾服务器与数据库？直接用星梦启航账号一键登录云托管实例。
+            </p>
 
             <div class="lp-billing-toggle" role="group" aria-label="计费周期">
               <button
@@ -286,7 +330,7 @@ const faqs = [
                 <li><Check :size="15" /> 最多 <strong>20 个</strong> 活跃定时监控任务</li>
                 <li><Check :size="15" /> 最短 <strong>1 分钟</strong> 巡检调度周期</li>
                 <li><Check :size="15" /> 在线请求调试台 + cURL 一键转监控 / Python</li>
-                <li><Check :size="15" /> 30 天历史提取留档与任意两版逐行 Diff</li>
+                <li><Check :size="15" /> 永久保留数值曲线，支持历史响应对比</li>
                 <li><Check :size="15" /> 站内消息中心 + 自定义 HTTP Webhook 推送</li>
               </ul>
               <button class="lp-tier-btn primary" type="button" @click="handlePrimaryAction">
@@ -304,7 +348,14 @@ const faqs = [
               </div>
               <div class="lp-price-num">
                 <strong>¥{{ billingCycle === 'yearly' ? 23 : 29 }}</strong>
-                <span>/ 月 {{ billingCycle === 'yearly' ? '（年付 ¥276 · 星梦 VIP 互通）' : '（星梦 Pro/Max VIP 互通）' }}</span>
+                <span
+                  >/ 月
+                  {{
+                    billingCycle === 'yearly'
+                      ? '（年付 ¥276 · 星梦 VIP 互通）'
+                      : '（星梦 Pro/Max VIP 互通）'
+                  }}</span
+                >
               </div>
               <ul class="lp-price-features">
                 <li><Check :size="15" /> 包含启航版全部能力与多租户安全保护</li>
@@ -312,7 +363,7 @@ const faqs = [
                 <li><Check :size="15" /> 解锁最短 <strong>15 秒</strong> 秒级高频巡检</li>
                 <li><Check :size="15" /> 解锁 50 并发 / 100 QPS 短时饱和微压测</li>
                 <li><Check :size="15" /> 可选接入 AI 智能语义清洗与动态渲染槽位</li>
-                <li><Check :size="15" /> 90 天长周期快照时光机与高优调度通道</li>
+                <li><Check :size="15" /> 历史响应对比与高优先级调度</li>
               </ul>
               <button class="lp-tier-btn ghost" type="button" @click="handlePrimaryAction">
                 <span>{{ canEnterConsole ? '在控制台查看权益' : '登录绑定星梦 VIP 权益' }}</span>
@@ -380,7 +431,9 @@ const faqs = [
         <div class="lp-container">
           <div class="lp-final-box">
             <h2>准备好把数字哨兵部署到你的关键业务上了吗？</h2>
-            <p>无论是竞品价格异动、官网公告首发、API SLA 探活还是多指纹抓包调试，星哨 30 秒即可就位。</p>
+            <p>
+              无论是竞品价格异动、官网公告首发、API SLA 探活还是多指纹抓包调试，星哨 30 秒即可就位。
+            </p>
             <div class="lp-final-btns">
               <button class="lp-btn-glow" type="button" @click="handlePrimaryAction">
                 <Radar :size="17" />
@@ -413,10 +466,7 @@ const faqs = [
           <a href="https://tech.stardreamfly.com" target="_blank" rel="noopener noreferrer"
             >技术官网</a
           >
-          <a
-            href="https://learnspider.stardreamfly.com"
-            target="_blank"
-            rel="noopener noreferrer"
+          <a href="https://learnspider.stardreamfly.com" target="_blank" rel="noopener noreferrer"
             >爬虫百战成神</a
           >
           <a
@@ -442,7 +492,9 @@ const faqs = [
     var(--lp-bg);
   color: var(--lp-ink-2);
   overflow-x: hidden;
-  transition: background-color 280ms ease, color 280ms ease;
+  transition:
+    background-color 280ms ease,
+    color 280ms ease;
 }
 
 /* Subbar */
@@ -525,7 +577,9 @@ const faqs = [
   font-size: 13.5px;
   font-weight: 700;
   box-shadow: 0 0 20px rgb(6 182 212 / 35%);
-  transition: transform 180ms ease, box-shadow 180ms ease;
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease;
 }
 
 .lp-nav-cta:hover:not(:disabled) {
@@ -595,11 +649,7 @@ const faqs = [
   border-radius: 18px;
   border: 1px solid var(--lp-border);
   background:
-    radial-gradient(
-      320px circle at var(--mx) var(--my),
-      rgb(34 211 238 / 13%),
-      transparent 70%
-    ),
+    radial-gradient(320px circle at var(--mx) var(--my), rgb(34 211 238 / 13%), transparent 70%),
     var(--lp-card);
   box-shadow: 0 8px 28px rgb(15 23 42 / 6%);
   transition:
@@ -655,8 +705,7 @@ const faqs = [
 
 /* Pricing */
 .lp-pricing-sec {
-  background:
-    radial-gradient(ellipse 65% 45% at 50% 25%, rgb(37 99 235 / 10%), transparent 70%);
+  background: radial-gradient(ellipse 65% 45% at 50% 25%, rgb(37 99 235 / 10%), transparent 70%);
 }
 
 .lp-billing-toggle {
@@ -715,7 +764,9 @@ const faqs = [
   border: 1px solid var(--lp-border);
   background: var(--lp-card);
   box-shadow: 0 10px 30px rgb(15 23 42 / 6%);
-  transition: transform 240ms ease, border-color 240ms ease;
+  transition:
+    transform 240ms ease,
+    border-color 240ms ease;
 }
 
 .lp-price-card:hover {
@@ -968,8 +1019,7 @@ const faqs = [
   border-radius: 24px;
   border: 1px solid rgb(56 189 248 / 32%);
   background:
-    radial-gradient(circle at 50% 0%, rgb(6 182 212 / 18%), transparent 68%),
-    var(--lp-card);
+    radial-gradient(circle at 50% 0%, rgb(6 182 212 / 18%), transparent 68%), var(--lp-card);
   text-align: center;
   box-shadow: 0 18px 46px rgb(15 23 42 / 12%);
 }
@@ -1006,7 +1056,9 @@ const faqs = [
   font-size: 15px;
   font-weight: 700;
   box-shadow: 0 0 28px rgb(6 182 212 / 40%);
-  transition: transform 200ms ease, box-shadow 200ms ease;
+  transition:
+    transform 200ms ease,
+    box-shadow 200ms ease;
 }
 
 .lp-btn-glow:hover {
@@ -1027,7 +1079,9 @@ const faqs = [
   font-size: 14.5px;
   font-weight: 600;
   text-decoration: none;
-  transition: border-color 200ms ease, background 200ms ease;
+  transition:
+    border-color 200ms ease,
+    background 200ms ease;
 }
 
 .lp-btn-outline:hover {

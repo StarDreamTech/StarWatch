@@ -155,9 +155,9 @@ watch(
   >
     <template #actions>
       <RouterLink class="btn-ghost" to="/runs">返回列表</RouterLink>
-      <RouterLink v-if="run" class="btn-primary" :to="taskEditorPath(run.task_type, run.task_id)"
-        >打开任务</RouterLink
-      >
+      <RouterLink v-if="run" class="btn-primary" :to="taskEditorPath(run.task_type, run.task_id)">{{
+        run.metrics && Object.keys(run.metrics).length ? '查看数值趋势' : '打开任务'
+      }}</RouterLink>
     </template>
     <p v-if="error" class="banner banner-danger" role="alert">{{ error }}</p>
     <LoadingSkeleton v-if="loading" />
@@ -169,6 +169,13 @@ watch(
           <span v-if="run.error_type" class="badge" data-tone="rose">{{ run.error_type }}</span>
         </div>
         <p>{{ run.summary }}</p>
+        <p class="hint">
+          {{
+            run.expires_at
+              ? '日志到期时间 ' + new Date(run.expires_at).toLocaleString('zh-CN')
+              : '日志永久保留'
+          }}
+        </p>
         <p v-if="run.error_message" class="banner banner-danger">{{ run.error_message }}</p>
         <dl class="meta">
           <div>
@@ -197,7 +204,13 @@ watch(
           </div>
           <div>
             <dt>最终地址</dt>
-            <dd>{{ run.final_url || '—' }}</dd>
+            <dd>
+              <details v-if="run.final_url?.includes('?')">
+                <summary>{{ run.final_url.split('?')[0] }}</summary>
+                {{ run.final_url }}
+              </details>
+              <span v-else>{{ run.final_url || '—' }}</span>
+            </dd>
           </div>
         </dl>
       </section>

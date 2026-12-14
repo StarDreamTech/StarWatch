@@ -55,6 +55,7 @@ export interface ProxyConfig {
 }
 
 export interface ExtractRule {
+  value_type?: 'text' | 'integer'
   name: string
   kind: ExtractorKind
   expression: string
@@ -90,6 +91,7 @@ export interface Task {
   task_type: TaskType
   target_type: TargetType
   compare_enabled: boolean
+  log_retention: 'forever' | '30d' | 'errors_only'
   request: RequestSpec
   requester: NamedConfig
   proxy: ProxyConfig
@@ -114,6 +116,7 @@ export interface TaskCreate {
   task_type: TaskType
   target_type: TargetType
   compare_enabled: boolean
+  log_retention: 'forever' | '30d' | 'errors_only'
   request: RequestSpec
   requester: NamedConfig
   proxy: ProxyConfig
@@ -165,6 +168,7 @@ export interface LoadSummary {
 }
 
 export interface RunSummary {
+  expires_at: string | null
   id: string
   task_id: string
   task_name: string
@@ -179,6 +183,8 @@ export interface RunSummary {
 }
 
 export interface Run extends RunSummary {
+  log_retained: boolean
+  metrics?: Record<string, number>
   error_message: string | null
   headers: Record<string, string>
   body: string
@@ -198,6 +204,7 @@ export interface Notification {
   task_id: string
   task_name: string
   run_id: string
+  run_available: boolean
   category: NotifyCategory
   outcome: Outcome
   title: string

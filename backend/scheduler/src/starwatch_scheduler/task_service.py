@@ -59,6 +59,9 @@ class TaskService:
                 "task_type": body.task_type,
                 "target_type": body.target_type,
                 "compare_enabled": body.compare_enabled,
+                "log_retention": body.log_retention
+                if "log_retention" in body.model_fields_set
+                else existing.log_retention,
                 "request": body.request,
                 "requester": body.requester,
                 "proxy": body.proxy,
@@ -172,6 +175,7 @@ def _new_task(
         task_type=body.task_type,
         target_type=body.target_type,
         compare_enabled=body.compare_enabled,
+        log_retention=body.log_retention,
         request=body.request,
         requester=body.requester,
         proxy=body.proxy,

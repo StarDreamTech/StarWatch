@@ -1,15 +1,16 @@
-"""无任务、无数据库写入的请求调试台。"""
+"""调试请求、私有历史、提取预览与分享模板。"""
 
 from __future__ import annotations
 
 import asyncio
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urljoin, urlsplit
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from parsel import Selector
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from starwatch_core.constants import EXTRACT_RULE_MAX_COUNT
 from starwatch_core.debugging import (
     DEBUG_LIBRARIES,
     CurlInput,
@@ -17,16 +18,28 @@ from starwatch_core.debugging import (
     generate_code,
     parse_curl,
 )
-from starwatch_core.errors import StarWatchError
+from starwatch_core.errors import ExtractError, StarWatchError
+from starwatch_core.extractors import jsonpath_extractor, typed_values
 from starwatch_core.schemas import (
+    ExtractRule,
     FetchEnvelope,
     FetchRequest,
     Outcome,
     RequesterConfig,
     RequestSpec,
     TaskType,
+    User,
 )
-from starwatch_scheduler.auth import require_user
+from starwatch_scheduler.auth import owner_scope, require_user
+from starwatch_scheduler.saved_requests import (
+    Collection,
+    MonitorTemplate,
+    SavedItem,
+    TemplateInput,
+    history_entry,
+)
+
+CurrentUser = Annotated[User | None, Depends(require_user)]
 
 router = APIRouter(prefix="/debug", tags=["debug"], dependencies=[Depends(require_user)])
 
@@ -86,8 +99,13 @@ async def export_code(payload: CodePayload) -> dict[str, str]:
 
 
 @router.post("/run", response_model=list[DebugResult])
-async def run_debug(payload: DebugPayload, request: Request) -> list[DebugResult]:
+async def run_debug(
+    payload: DebugPayload, request: Request, user: CurrentUser
+) -> list[DebugResult]:
     """通过已有抓取器执行，每个库失败互不影响。"""
+    owner = owner_scope(request, user)
+    item = history_entry(owner, payload.request, payload.libraries)
+    await request.app.state.repo.save_item("history", owner, item)
 
     async def execute(library: DebugLibrary) -> DebugResult:
         async with request.app.state.debug_slots:
@@ -144,3 +162,79 @@ def _http_link(base: str, href: str) -> str | None:
         return link if parts.scheme in {"http", "https"} and parts.netloc else None
     except ValueError:
         return None
+
+
+class JsonPreview(BaseModel):
+    """A response sample, never executed or stored as a task."""
+
+    body: str = Field(max_length=200_000)
+    rules: list[ExtractRule] = Field(min_length=1, max_length=EXTRACT_RULE_MAX_COUNT)
+
+
+@router.post("/preview")
+def preview(payload: JsonPreview) -> list[dict[str, str]]:
+    """Use the same JSONPath engine and numeric validation as scheduled runs."""
+    results = []
+    for rule in payload.rules:
+        if rule.kind != "jsonpath":
+            raise StarWatchError("invalid_rule", "只支持 JSONPath 预览", status_code=422)
+        try:
+            jsonpath_extractor.validate(rule)
+            values = typed_values(rule, jsonpath_extractor.extract(payload.body, rule))
+            if not values:
+                raise ExtractError("没有匹配值，请检查路径")
+            results.append({"value": "、".join(values)[:300]})
+        except (
+            ExtractError,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            ArithmeticError,
+            RecursionError,
+        ) as exc:
+            results.append({"error": str(exc)[:180]})
+    return results
+
+
+@router.get("/saved/{collection}")
+async def saved(
+    collection: Collection,
+    request: Request,
+    user: CurrentUser,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> list[SavedItem]:
+    """Read only the current user's recent requests or templates."""
+    items: list[SavedItem] = await request.app.state.repo.list_items(
+        collection, owner_scope(request, user), offset, limit
+    )
+    return items
+
+
+@router.delete("/saved/{collection}/{item_id}", status_code=204)
+async def remove(collection: Collection, item_id: str, request: Request, user: CurrentUser) -> None:
+    """Delete an owned history entry or revoke a shared link."""
+    if not await request.app.state.repo.delete_item(
+        collection, owner_scope(request, user), item_id
+    ):
+        raise StarWatchError("not_found", "记录不存在", status_code=404)
+
+
+@router.post("/templates", status_code=201)
+async def create_template(
+    payload: TemplateInput, request: Request, user: CurrentUser
+) -> MonitorTemplate:
+    """Share a credential-free template without starting any outbound request."""
+    template = MonitorTemplate(**payload.model_dump())
+    await request.app.state.repo.save_item("templates", owner_scope(request, user), template)
+    return template
+
+
+@router.get("/templates/{item_id}")
+async def template_by_link(item_id: str, request: Request) -> MonitorTemplate:
+    """Resolve an unlisted template for a signed-in recipient."""
+    item = await request.app.state.repo.shared_template(item_id)
+    if not isinstance(item, MonitorTemplate):
+        raise StarWatchError("not_found", "模板不存在或分享已取消", status_code=404)
+    return item
