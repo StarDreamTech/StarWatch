@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="swa_title swa_desc">
+  <title id="swa_title">星哨 StarWatch（动态雷达版）</title>
+  <desc id="swa_desc">实时旋转的轨道雷达扫描束，每轮扫过右上象限自动点亮翡翠绿变更锁定信标，中心为星梦四芒主星。</desc>
+  <style>
+    @keyframes sw-radar-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes sw-target-halo {
+      0%, 100% { transform: scale(1.15); opacity: 0.9; }
+      25% { transform: scale(1.38); opacity: 0.28; }
+      88% { transform: scale(0.75); opacity: 0.12; }
+      94.5% { transform: scale(1.08); opacity: 1; }
+    }
+    @keyframes sw-target-dot {
+      0%, 100% { transform: scale(1.04); opacity: 1; }
+      40% { transform: scale(0.94); opacity: 0.78; }
+      90% { transform: scale(0.88); opacity: 0.52; }
+      94.5% { transform: scale(1.16); opacity: 1; }
+    }
+    .sw-rotor {
+      animation: sw-radar-spin 6s linear infinite;
+    }
+    .sw-halo {
+      animation: sw-target-halo 6s ease-out infinite;
+    }
+    .sw-dot {
+      animation: sw-target-dot 6s ease-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .sw-rotor, .sw-halo, .sw-dot {
+        animation: none;
+      }
+    }
+  </style>
+  <defs>
+    <linearGradient id="swa_bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E2248"/>
+      <stop offset="55%" stop-color="#081229"/>
+      <stop offset="100%" stop-color="#040814"/>
+    </linearGradient>
+    <radialGradient id="swa_glow" cx="68%" cy="28%" r="65%">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#040814" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="swa_rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.52"/>
+      <stop offset="50%" stop-color="#2DD4BF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0.26"/>
+    </linearGradient>
+    <linearGradient id="swa_sweep" x1="0.18" y1="0.82" x2="0.95" y2="0.12">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.04"/>
+      <stop offset="52%" stop-color="#38BDF8" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="swa_ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+    <linearGradient id="swa_star" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#7DD3FC"/>
+    </linearGradient>
+  </defs>
+  <rect x="20" y="20" width="472" height="472" rx="116" fill="url(#swa_bg)"/>
+  <rect x="20" y="20" width="472" height="472" rx="116" fill="url(#swa_glow)"/>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="none" stroke="url(#swa_rim)" stroke-width="4"/>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="url(#swa_ring)" stroke-opacity="0.4" stroke-width="10"/>
+  <circle cx="256" cy="256" r="116" fill="none" stroke="#38BDF8" stroke-opacity="0.26" stroke-width="5" stroke-dasharray="22 16"/>
+  <g stroke="#7DD3FC" stroke-opacity="0.55" stroke-width="6" stroke-linecap="round">
+    <line x1="256" y1="74" x2="256" y2="96"/>
+    <line x1="256" y1="416" x2="256" y2="438"/>
+    <line x1="74" y1="256" x2="96" y2="256"/>
+    <line x1="416" y1="256" x2="438" y2="256"/>
+  </g>
+  <g transform="translate(256 256)">
+    <g class="sw-rotor">
+      <path d="M 0 0 L 11.7 -167.6 A 168 168 0 0 1 153.5 -68.3 Z" fill="url(#swa_sweep)"/>
+      <line x1="0" y1="0" x2="153.5" y2="-68.3" stroke="#5EEAD4" stroke-width="8.5" stroke-linecap="round"/>
+    </g>
+  </g>
+  <g transform="translate(348 162)">
+    <circle class="sw-halo" cx="0" cy="0" r="28" fill="#34D399" fill-opacity="0.3"/>
+    <circle class="sw-dot" cx="0" cy="0" r="14.5" fill="#6EE7B7"/>
+  </g>
+  <circle cx="256" cy="256" r="64" fill="#071229" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="5"/>
+  <path d="M256 174c9 52 30 73 82 82-52 9-73 30-82 82-9-52-30-73-82-82 52-9 73-30 82-82Z" fill="url(#swa_star)"/>
+  <circle cx="110" cy="116" r="4.5" fill="#7DD3FC" fill-opacity="0.65"/>
+  <circle cx="122" cy="392" r="4" fill="#38BDF8" fill-opacity="0.5"/>
+</svg>

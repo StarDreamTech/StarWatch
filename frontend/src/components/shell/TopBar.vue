@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Bell, Menu, Search, Star } from '@lucide/vue'
+import { Bell, Menu, Search } from '@lucide/vue'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import BrandLogo from '@/components/common/BrandLogo.vue'
 import { api, withQuery } from '@/lib/client'
 import { BELL_LIMIT, SEARCH_DEBOUNCE_MS, SEARCH_LIMIT, taskEditorPath } from '@/lib/constants'
 import { formatDateTime } from '@/lib/format'
@@ -101,7 +102,7 @@ onUnmounted(() => {
       <Menu :size="18" />
     </button>
     <RouterLink class="brand" to="/" @click="ui.openModule()">
-      <span class="brand-mark" aria-hidden="true"><Star :size="16" /></span>
+      <span class="brand-mark" aria-hidden="true"><BrandLogo :size="34" /></span>
       <span class="brand-copy">
         <span class="brand-name">星哨</span>
         <span class="brand-en">StarWatch</span>

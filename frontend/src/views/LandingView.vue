@@ -20,6 +20,7 @@ import {
 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import BrandLogo from '@/components/common/BrandLogo.vue'
 import OrbitalHero from '@/components/landing/OrbitalHero.vue'
 import SandboxAndPipeline from '@/components/landing/SandboxAndPipeline.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -132,7 +133,7 @@ const faqs = [
     <div class="lp-subbar">
       <div class="lp-subbar-inner">
         <div class="lp-brand">
-          <span class="lp-brand-mark"><Star :size="15" /></span>
+          <span class="lp-brand-mark" aria-hidden="true"><BrandLogo :size="36" /></span>
           <span class="lp-brand-text">
             <strong>星哨 StarWatch</strong>
             <small>ORBITAL MONITOR</small>
@@ -404,7 +405,7 @@ const faqs = [
     <footer class="lp-footer">
       <div class="lp-container lp-footer-inner">
         <div class="lp-footer-brand">
-          <span class="lp-brand-mark"><Star :size="15" /></span>
+          <span class="lp-brand-mark" aria-hidden="true"><BrandLogo :size="30" /></span>
           <span><strong>星哨 StarWatch</strong> · 星梦科技 StarDreamTech 星空系列产品</span>
         </div>
         <div class="lp-footer-links">
@@ -471,14 +472,10 @@ const faqs = [
 }
 
 .lp-brand-mark {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #06b6d4 0%, #3b82f6 60%, #8b5cf6 100%);
-  color: #fff;
-  box-shadow: 0 0 22px rgb(6 182 212 / 48%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 4px 14px rgb(6 182 212 / 34%));
 }
 
 .lp-brand-text strong {

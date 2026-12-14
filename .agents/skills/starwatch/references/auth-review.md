@@ -30,5 +30,6 @@
 - **明暗主题跨站实时同步与排版修复**：
   - 顶栏复用星空昼夜切换按钮 `button.sky-toggle#theme-btn`，`frontend/src/stores/ui.ts` 通过 `.stardreamfly.com` 根域 Cookie `sdt-theme`、`localStorage`、`sdt:theme` 事件及窗口 `focus`/`visibilitychange` 与主站 `stardreamfly.com` 实时双向同步。
   - 修复 `frontend/src/styles/theme.css` 中 `.control` 规则覆盖 `.search input` 左内边距导致放大镜图标遮挡首字「搜」的问题（固定 `padding: 0 14px 0 36px`），并将 `.stat-grid` 改为 `repeat(auto-fit, minmax(205px, 1fr))` 消除窄屏右侧裁切；将 `--lp-*` 落地页明暗变量提升至全局 `theme.css`，使 `/welcome`（`LandingView.vue`「原理与方案」）与 `AppShell.vue` 启动态在浅色/深色模式下均完整适配。
+- **品牌图标体系（轨道雷达哨兵动态/静态双版）**：网页端（`TopBar.vue`、`LandingView.vue` 首尾品牌标、`AppShell.vue` 启动态）统一接入动态矢量组件 `frontend/src/components/common/BrandLogo.vue`（6s 雷达扫描旋转同步触发右上象限翡翠绿信标脉冲，遵循 `prefers-reduced-motion`），并在 `frontend/public/` 提供独立动态 SVG `logo-animated.svg`、512×512 静态最佳帧 `logo.svg` 与紧凑视口静态 `favicon.svg`。
 
 [2026-12-14 | Antigravity | Gemini 4 Carbon | 127563a4]
