@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/common/AppSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { api } from '@/lib/client'
 import { bilibili, type MonitorTemplate } from '@/lib/monitor'
@@ -67,12 +68,10 @@ async function copy() {
           >模板名<input v-model="name" placeholder="例如 B 站粉丝与关注" maxlength="80"
         /></label>
         <label class="field"
-          >让使用者填写<select v-model="parameter">
-            <option v-for="key in [...new Set(draft.query.map((r) => r.key))]" :key="key">
-              {{ key }}
-            </option>
-          </select></label
-        >
+          >让使用者填写<AppSelect
+            v-model="parameter"
+            :options="[...new Set(draft.query.map((r) => r.key))]"
+        /></label>
       </div>
       <label class="field"
         >参数显示名<input v-model="label" placeholder="例如 B 站账号 UID" maxlength="50"

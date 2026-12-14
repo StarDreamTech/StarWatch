@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { Code, Copy, Download, FlaskConical, Play, Save } from '@lucide/vue'
+import AppSelect from '@/components/common/AppSelect.vue'
+import {
+  BrushCleaning,
+  History,
+  LayoutTemplate,
+  Code,
+  Copy,
+  Download,
+  FlaskConical,
+  Play,
+  Save,
+} from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
@@ -44,7 +55,7 @@ const timeout = ref(15)
 const follow = ref(true)
 const verify = ref(true)
 const selected = ref<Library[]>(['requests'])
-const shelf = ref<'history' | 'templates' | null>(null)
+const showHistory = ref(false)
 const original = ref('')
 const editorTab = ref('headers')
 const outputTab = ref('body')
@@ -68,7 +79,13 @@ const pairs = (value: Record<string, string>) =>
   Object.entries(value).map(([key, value]) => ({ key, value }))
 const removable = (row: Pair) =>
   ['cookie', 'referer', 'referrer'].includes(row.key.trim().toLowerCase())
+const removableCount = computed(
+  () =>
+    headers.value.filter(removable).length +
+    cookies.value.filter((row) => row.key || row.value).length,
+)
 function clearBrowserHeaders() {
+  ui.flash('已移除 ' + removableCount.value + ' 项浏览器请求信息')
   headers.value = headers.value.filter((row) => !removable(row))
   cookies.value = []
 }
@@ -179,7 +196,7 @@ function applyRequest(spec: RequestSpec) {
 function restore(entry: HistoryEntry) {
   applyRequest(entry.request)
   source.value = ''
-  shelf.value = null
+  showHistory.value = false
   selected.value = [...entry.libraries]
   activeLibrary.value = selected.value[0]
   codeLibrary.value = selected.value[0]
@@ -195,7 +212,7 @@ async function run() {
     if (!selected.value.length) throw new Error('至少选择一个请求库')
     running.value = true
     const startedRevision = revision.value
-    shelf.value = null
+    showHistory.value = false
     results.value = await api<Result[]>('/debug/run', {
       method: 'POST',
       body: JSON.stringify({ request: spec, libraries: selected.value, extract_links: true }),
@@ -265,16 +282,12 @@ async function saveMonitor() {
     accent="cyan"
   >
     <template #actions>
-      <button
-        class="btn-ghost"
-        :disabled="running"
-        @click="shelf = shelf === 'history' ? null : 'history'"
+      <button class="btn-ghost" :disabled="running" @click="showHistory = !showHistory">
+        <History :size="15" />请求历史
+      </button>
+      <RouterLink to="/pages/templates" class="btn-ghost"
+        ><LayoutTemplate :size="15" />监控模板</RouterLink
       >
-        请求历史
-      </button>
-      <button class="btn-ghost" @click="shelf = shelf === 'templates' ? null : 'templates'">
-        监控模板
-      </button>
       <button
         :class="result ? 'btn-primary' : 'btn-ghost'"
         :disabled="!url || running"
@@ -285,11 +298,10 @@ async function saveMonitor() {
     >
     <div v-if="error" class="banner banner-danger" role="alert">{{ error }}</div>
     <SavedRequests
-      v-if="shelf"
-      :key="shelf"
-      :collection="shelf"
+      v-if="showHistory"
+      collection="history"
       @restore="restore"
-      @close="shelf = null"
+      @close="showHistory = false"
     />
     <section class="card debug-import">
       <label class="field"
@@ -309,19 +321,19 @@ async function saveMonitor() {
     <div class="debug-workspace">
       <section class="card debug-request">
         <div class="debug-section-title">
-          <strong>请求配置</strong><span class="hint">试跑后自动去重保存 · 过滤常见凭据</span>
+          <strong>请求配置</strong>
+          <button
+            v-if="removableCount"
+            type="button"
+            class="clean-headers"
+            @click="clearBrowserHeaders"
+          >
+            <BrushCleaning :size="15" />移除 Cookie 和 Referer <span>{{ removableCount }}</span>
+          </button>
+          <span v-else class="hint">试跑后自动去重保存 · 过滤常见凭据</span>
         </div>
-        <button
-          v-if="headers.some(removable) || cookies.length"
-          class="btn-ghost"
-          @click="clearBrowserHeaders"
-        >
-          移除 Cookie 和 Referer
-        </button>
         <div class="debug-address">
-          <select v-model="method" class="control" aria-label="请求方法">
-            <option v-for="item in HTTP_METHODS" :key="item">{{ item }}</option></select
-          ><input
+          <AppSelect v-model="method" aria-label="请求方法" :options="HTTP_METHODS" /><input
             v-model="url"
             class="control mono"
             aria-label="请求 URL"
@@ -367,12 +379,16 @@ async function saveMonitor() {
             add-label="添加 Cookie"
           />
           <div v-if="editorTab === 'body'" class="stack">
-            <select v-model="bodyMode" class="control" aria-label="数据体类型">
-              <option value="none">无正文</option>
-              <option value="json">JSON</option>
-              <option value="form">表单（URL encoded）</option>
-              <option value="raw">原文</option>
-            </select>
+            <AppSelect
+              v-model="bodyMode"
+              aria-label="数据体类型"
+              :options="[
+                { value: 'none', label: '无正文' },
+                { value: 'json', label: 'JSON' },
+                { value: 'form', label: '表单（URL encoded）' },
+                { value: 'raw', label: '原文' },
+              ]"
+            />
             <PairEditor
               v-if="bodyMode === 'form'"
               v-model="form"
@@ -483,9 +499,11 @@ async function saveMonitor() {
         <div class="debug-output">
           <template v-if="outputTab === 'code'">
             <div class="toolbar">
-              <select v-model="codeLibrary" class="control" aria-label="代码请求库">
-                <option v-for="library in libraries" :key="library">{{ library }}</option></select
-              ><button class="btn-ghost" @click="exportCode"><Code :size="14" />生成代码</button
+              <AppSelect
+                v-model="codeLibrary"
+                aria-label="代码请求库"
+                :options="libraries"
+              /><button class="btn-ghost" @click="exportCode"><Code :size="14" />生成代码</button
               ><button v-if="code" class="icon-btn" aria-label="复制代码" @click="copy(code)">
                 <Copy :size="14" /></button
               ><button
@@ -546,3 +564,42 @@ async function saveMonitor() {
     </div>
   </ModulePageShell>
 </template>
+
+<style scoped>
+.debug-section-title {
+  min-height: 53px;
+  padding: 10px 16px;
+  flex-wrap: wrap;
+}
+.debug-section-title strong {
+  font-size: 15px;
+}
+.clean-headers {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--sw-cyan) 24%, var(--sw-border));
+  background: color-mix(in srgb, var(--sw-cyan) 7%, var(--sw-panel));
+  color: var(--sw-accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s;
+}
+.clean-headers:hover {
+  background: color-mix(in srgb, var(--sw-cyan) 15%, var(--sw-panel));
+  border-color: var(--sw-cyan);
+}
+.clean-headers span {
+  background: var(--sw-panel);
+  border-radius: 6px;
+  min-width: 19px;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+.debug-address :deep(.sw-select) {
+  font-weight: 700;
+  color: var(--sw-accent-text);
+}
+</style>

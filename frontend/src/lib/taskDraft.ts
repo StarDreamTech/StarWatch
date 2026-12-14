@@ -45,6 +45,7 @@ export interface TaskDraft {
   description: string
   enabled: boolean
   schedule: string
+  scheduleTimezone: TaskCreate['schedule_timezone']
   targetType: TargetType
   compareEnabled: boolean
   logRetention: Task['log_retention']
@@ -116,6 +117,7 @@ export function emptyDraft(taskType: TaskType): TaskDraft {
     name: '',
     description: '',
     enabled: true,
+    scheduleTimezone: 'UTC+08:00',
     schedule: taskType === 'load_test' ? '0 * * * *' : 'every 5 minutes',
     targetType: taskType === 'page_change' ? 'html' : 'auto',
     compareEnabled: true,
@@ -166,6 +168,7 @@ export function draftFromTask(task: Task): TaskDraft {
     description: task.description,
     enabled: task.enabled,
     schedule: task.schedule.expression,
+    scheduleTimezone: task.schedule.timezone ?? 'UTC',
     targetType: task.target_type ?? 'auto',
     compareEnabled: task.compare_enabled ?? true,
     logRetention: task.log_retention ?? 'forever',
@@ -337,6 +340,7 @@ export function payloadFromDraft(taskType: TaskType, draft: TaskDraft): DraftRes
       description: draft.description.trim(),
       enabled: draft.enabled,
       schedule,
+      schedule_timezone: draft.scheduleTimezone,
       task_type: taskType,
       target_type: draft.targetType,
       compare_enabled: draft.compareEnabled,

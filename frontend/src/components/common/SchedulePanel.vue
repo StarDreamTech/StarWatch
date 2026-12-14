@@ -1,44 +1,24 @@
 <script setup lang="ts">
-import { computed, toRef } from 'vue'
+import { toRef } from 'vue'
+import AppSwitch from './AppSwitch.vue'
+import ScheduleEditor from './ScheduleEditor.vue'
 import type { TaskDraft } from '@/lib/taskDraft'
 
 const props = defineProps<{ draft: TaskDraft; monitor: boolean }>()
 const draft = toRef(props, 'draft')
-const presets = [
-  ['every 24 hours', '每天一次（每 24 小时）'],
-  ['every 1 hour', '每小时一次'],
-  ['every 168 hours', '每周一次'],
-]
-const custom = computed(
-  () => !props.monitor || !presets.some(([value]) => value === draft.value.schedule),
-)
 </script>
 <template>
   <section id="schedule" class="card form-card workflow-step">
-    <h2>基本信息</h2>
-    <div class="grid-2">
-      <label class="field">名称<input v-model="draft.name" maxlength="80" required /></label>
-      <label v-if="monitor" class="field"
-        >采集频率
-        <select
-          :value="custom ? '' : draft.schedule"
-          @change="draft.schedule = ($event.target as HTMLSelectElement).value"
-        >
-          <option v-for="[value, label] in presets" :key="value" :value="value">{{ label }}</option>
-          <option value="">自定义</option>
-        </select>
-      </label>
-      <label v-if="custom" class="field"
-        >调度
-        <input v-model="draft.schedule" placeholder="every 5 minutes 或 */5 * * * *" required />
-      </label>
-    </div>
-    <p v-if="custom" class="hint">
-      支持五段 cron（UTC）或间隔表达式，例如 every 30s、每 2 分钟。最短间隔 5 秒。
-    </p>
-    <label class="check"
-      ><input v-model="draft.enabled" type="checkbox" />保存后按计划自动采集</label
-    >
+    <label class="field">任务名称<input v-model="draft.name" maxlength="80" required /></label>
+    <ScheduleEditor
+      v-model="draft.schedule"
+      v-model:zone="draft.scheduleTimezone"
+      :enabled="draft.enabled"
+    />
+    <label class="auto-run">
+      <AppSwitch v-model="draft.enabled" aria-label="保存后按计划自动运行" />
+      {{ draft.enabled ? '保存后按计划自动运行' : '仅保存配置，暂不自动运行' }}
+    </label>
     <fieldset class="retention">
       <legend>运行日志与响应正文</legend>
       <div class="toolbar">
@@ -84,6 +64,14 @@ const custom = computed(
   </section>
 </template>
 <style scoped>
+.auto-run {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 550;
+  cursor: pointer;
+  font-size: 13px;
+}
 .retention {
   min-width: 0;
   display: grid;

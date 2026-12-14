@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/common/AppSelect.vue'
 import SchedulePanel from '@/components/common/SchedulePanel.vue'
 import JsonFields from '@/components/common/JsonFields.vue'
 import MetricCharts from '@/components/common/MetricCharts.vue'
@@ -12,7 +13,7 @@ import {
   type MonitorTemplate,
 } from '@/lib/monitor'
 import type { FetchEnvelope } from '@/types/api'
-import { Play } from '@lucide/vue'
+import { LayoutTemplate, Play, SlidersHorizontal } from '@lucide/vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
@@ -293,6 +294,12 @@ function togglePreset(tag: PresetTag) {
   if (!draft.rules.some((rule) => rule.name === tag)) draft.rules.push({ ...preset })
 }
 
+function pluginOptions(items: PluginInfo[]) {
+  return items.map((item) => ({
+    value: item.name,
+    label: item.name + (item.implemented ? '' : '（未实现）'),
+  }))
+}
 const requesters = computed(() => plugins.value.filter((item) => item.slot === 'requester'))
 const proxies = computed(() => plugins.value.filter((item) => item.slot === 'proxy'))
 const notifiers = computed(() => plugins.value.filter((item) => item.slot === 'notifier'))
@@ -315,7 +322,7 @@ async function load() {
   metricNames.value = []
   if (!editingId.value) {
     replaceDraft(emptyDraft(taskType.value))
-    if (monitor.value) draft.schedule = 'every 24 hours'
+    if (monitor.value) draft.schedule = '0 9 * * *'
     const id = route.query.template
     if (monitor.value && typeof id === 'string') {
       loading.value = true
@@ -482,6 +489,13 @@ async function runNow() {
   >
     <template #actions>
       <RouterLink
+        v-if="monitor && !editingId && step === 1"
+        class="btn-ghost"
+        to="/pages/templates"
+      >
+        <LayoutTemplate :size="15" />{{ template ? '更换模板' : '从模板创建' }}
+      </RouterLink>
+      <RouterLink
         v-if="editingId"
         class="btn-ghost"
         :to="{ path: '/runs', query: { task_id: editingId } }"
@@ -547,7 +561,7 @@ async function runNow() {
       <section v-if="monitor && step === 1 && template" class="card form-card">
         <h2>{{ template.name }}</h2>
         <p class="hint">
-          GET {{ template.endpoint }} · 每天一次 ·
+          GET {{ template.endpoint }} · 默认每天 09:00（北京时间） ·
           {{ template.rules.map((r) => r.name).join('、') }}
         </p>
         <label class="field"
@@ -563,23 +577,11 @@ async function runNow() {
         id="request"
         class="card form-card workflow-step"
       >
-        <div class="toolbar">
-          <h2>请求</h2>
-          <RouterLink
-            v-if="monitor && !editingId"
-            class="btn-ghost"
-            to="/pages/new?template=bilibili"
-            >使用 B 站模板</RouterLink
-          >
-        </div>
+        <h2>请求配置</h2>
         <div class="grid-2">
           <label class="field">
             方法
-            <select v-model="draft.method">
-              <option v-for="method in HTTP_METHODS" :key="method" :value="method">
-                {{ method }}
-              </option>
-            </select>
+            <AppSelect v-model="draft.method" :options="HTTP_METHODS" />
           </label>
           <label class="field"
             >超时（秒）<input v-model="draft.timeoutSeconds" inputmode="decimal"
@@ -628,12 +630,15 @@ async function runNow() {
         </details>
         <label class="field">
           正文
-          <select v-model="draft.bodyMode">
-            <option value="none">无</option>
-            <option value="json">JSON</option>
-            <option value="form">表单</option>
-            <option value="raw">原文</option>
-          </select>
+          <AppSelect
+            v-model="draft.bodyMode"
+            :options="[
+              { value: 'none', label: '无' },
+              { value: 'json', label: 'JSON' },
+              { value: 'form', label: '表单' },
+              { value: 'raw', label: '原文' },
+            ]"
+          />
         </label>
         <label v-if="draft.bodyMode === 'json'" class="field"
           >JSON<textarea v-model="draft.jsonText" />
@@ -659,19 +664,11 @@ async function runNow() {
         <div class="grid-2">
           <label class="field">
             请求器
-            <select v-model="draft.requester">
-              <option v-for="item in requesters" :key="item.name" :value="item.name">
-                {{ item.name }}{{ item.implemented ? '' : '（未实现）' }}
-              </option>
-            </select>
+            <AppSelect v-model="draft.requester" :options="pluginOptions(requesters)" />
           </label>
           <label class="field">
             代理
-            <select v-model="draft.proxyProvider">
-              <option v-for="item in proxies" :key="item.name" :value="item.name">
-                {{ item.name }}{{ item.implemented ? '' : '（未实现）' }}
-              </option>
-            </select>
+            <AppSelect v-model="draft.proxyProvider" :options="pluginOptions(proxies)" />
           </label>
         </div>
         <p v-if="requesterInfo" class="hint">{{ requesterInfo.description }}</p>
@@ -679,20 +676,19 @@ async function runNow() {
         <template v-if="draft.proxyProvider === 'static'">
           <label class="field">
             填写方式
-            <select v-model="draft.proxyInputMode">
-              <option value="fields">协议、服务器和端口</option>
-              <option value="url">URL</option>
-            </select>
+            <AppSelect
+              v-model="draft.proxyInputMode"
+              :options="[
+                { value: 'fields', label: '协议、服务器和端口' },
+                { value: 'url', label: 'URL' },
+              ]"
+            />
           </label>
           <template v-if="draft.proxyInputMode === 'fields'">
             <div class="grid-2">
               <label class="field">
                 协议
-                <select v-model="draft.proxyScheme">
-                  <option v-for="scheme in PROXY_SCHEMES" :key="scheme" :value="scheme">
-                    {{ scheme }}
-                  </option>
-                </select>
+                <AppSelect v-model="draft.proxyScheme" :options="PROXY_SCHEMES" />
               </label>
               <label class="field">
                 端口
@@ -758,15 +754,31 @@ async function runNow() {
         id="target"
         class="card form-card workflow-step"
       >
-        <label class="field">
-          响应内容类型
-          <select v-model="draft.targetType" @change="changeType">
-            <option value="auto">自动 / 混合提取</option>
-            <option value="html">HTML 网页</option>
-            <option value="json">JSON 接口</option>
-            <option value="text">纯文本</option>
-          </select>
-        </label>
+        <div class="target-head">
+          <label class="field response-kind">
+            响应类型
+            <AppSelect
+              v-model="draft.targetType"
+              :options="[
+                { value: 'auto', label: '自动 / 混合提取' },
+                { value: 'html', label: 'HTML 网页' },
+                { value: 'json', label: 'JSON 接口' },
+                { value: 'text', label: '纯文本' },
+              ]"
+              @change="changeType"
+            />
+          </label>
+          <button
+            v-if="monitor && draft.targetType === 'json'"
+            type="button"
+            class="btn-ghost"
+            :disabled="draft.rules.some((r) => r.kind !== 'jsonpath')"
+            :aria-pressed="advanced"
+            @click="advanced = !advanced"
+          >
+            <SlidersHorizontal :size="14" />{{ advanced ? '返回字段选择' : '高级提取' }}
+          </button>
+        </div>
         <p v-if="!monitor && draft.targetType === 'json'" class="hint">
           检查响应是否为合法 JSON，可用 JSONPath 选择整个响应或指定字段。
         </p>
@@ -776,13 +788,6 @@ async function runNow() {
       </section>
 
       <section v-if="monitor && step === 2" id="extract" class="card form-card workflow-step">
-        <label v-if="draft.targetType === 'json'" class="check"
-          ><input
-            v-model="advanced"
-            type="checkbox"
-            :disabled="draft.rules.some((r) => r.kind !== 'jsonpath')"
-          />高级提取方式</label
-        >
         <JsonFields
           v-if="jsonMode"
           v-model="draft.rules"
@@ -828,17 +833,17 @@ async function runNow() {
           </button>
           <div v-for="(rule, index) in draft.rules" :key="index" class="rule-grid">
             <input v-model="rule.name" placeholder="字段名" aria-label="字段名" />
-            <select v-model="rule.kind" aria-label="提取方式" @change="rule.attribute = ''">
-              <option
-                v-for="kind in EXTRACTOR_KINDS.filter((kind) =>
-                  extractorAllowed(draft.targetType, kind),
-                )"
-                :key="kind"
-                :value="kind"
-              >
-                {{ EXTRACTOR_LABEL[kind] }}
-              </option>
-            </select>
+            <AppSelect
+              v-model="rule.kind"
+              aria-label="提取方式"
+              :options="
+                EXTRACTOR_KINDS.filter((k) => extractorAllowed(draft.targetType, k)).map((k) => ({
+                  value: k,
+                  label: EXTRACTOR_LABEL[k],
+                }))
+              "
+              @change="rule.attribute = ''"
+            />
             <input
               v-model="rule.expression"
               :placeholder="expressionPlaceholder(rule.kind)"
@@ -850,17 +855,15 @@ async function runNow() {
               :placeholder="NO_ATTRIBUTE.has(rule.kind) ? '不使用属性' : '属性，可空'"
               aria-label="属性"
             />
-            <select
-              :value="rule.value_type ?? 'text'"
+            <AppSelect
+              v-model="rule.value_type"
+              placeholder="文本"
               aria-label="字段类型"
-              @change="
-                rule.value_type =
-                  ($event.target as HTMLSelectElement).value === 'integer' ? 'integer' : 'text'
-              "
-            >
-              <option value="text">文本</option>
-              <option value="integer">整数</option>
-            </select>
+              :options="[
+                { value: 'text', label: '文本' },
+                { value: 'integer', label: '整数' },
+              ]"
+            />
             <button class="btn-ghost" type="button" @click="draft.rules.splice(index, 1)">
               删除
             </button>
@@ -896,9 +899,7 @@ async function runNow() {
           期望状态码可以让 404 这类响应通过。没有断言时，空的成功响应会记为内容为空。
         </p>
         <div v-for="(item, index) in draft.assertions" :key="index" class="rule-grid">
-          <select v-model="item.kind" aria-label="断言类型">
-            <option v-for="kind in ASSERTION_KINDS" :key="kind" :value="kind">{{ kind }}</option>
-          </select>
+          <AppSelect v-model="item.kind" aria-label="断言类型" :options="ASSERTION_KINDS" />
           <input v-model="item.expected" placeholder="期望值" aria-label="期望值" />
           <input v-model="item.path" placeholder="path，状态码可空" aria-label="path" />
           <button class="btn-ghost" type="button" @click="draft.assertions.splice(index, 1)">
@@ -958,11 +959,7 @@ async function runNow() {
         <div v-if="draft.notifyEnabled" class="stack">
           <label class="field">
             外部通道
-            <select v-model="draft.notifyProvider">
-              <option v-for="item in notifiers" :key="item.name" :value="item.name">
-                {{ item.name }}{{ item.implemented ? '' : '（未实现）' }}
-              </option>
-            </select>
+            <AppSelect v-model="draft.notifyProvider" :options="pluginOptions(notifiers)" />
           </label>
           <p v-if="notifierInfo" class="hint">{{ notifierInfo.description }} 站内通知仍会写入。</p>
           <label v-if="draft.notifyProvider === 'webhook'" class="field"
@@ -1016,6 +1013,42 @@ async function runNow() {
 </template>
 
 <style scoped>
+.workflow .form-card {
+  padding: 18px;
+  gap: 14px;
+}
+.target-head,
+.response-kind {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.target-head {
+  justify-content: space-between;
+}
+.response-kind {
+  font-weight: 600;
+}
+.response-kind :deep(.sw-select) {
+  width: 190px;
+}
+.workflow-step .btn-ghost {
+  align-self: flex-start;
+}
+#request :deep(.stack > .btn-ghost) {
+  align-self: start;
+}
+@media (max-width: 640px) {
+  .workflow .form-card {
+    padding: 13px;
+  }
+  .response-kind :deep(.sw-select) {
+    width: 160px;
+  }
+}
+
 .steps {
   display: grid;
   gap: 6px;
@@ -1067,12 +1100,12 @@ details[open] > summary {
   margin-bottom: 10px;
 }
 .rule-grid {
-  grid-template-columns: minmax(90px, 1fr) 120px minmax(120px, 2fr) minmax(88px, 1fr) 80px auto;
+  grid-template-columns: minmax(90px, 1fr) 130px minmax(120px, 2fr) minmax(88px, 1fr) 84px auto;
 }
 .rule-grid > * {
   min-width: 0;
 }
-@media (max-width: 980px) {
+@media (max-width: 1080px) {
   .rule-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

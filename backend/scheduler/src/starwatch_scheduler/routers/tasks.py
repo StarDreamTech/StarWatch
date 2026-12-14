@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -9,7 +10,16 @@ from pydantic import AwareDatetime
 
 from starwatch_core.constants import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from starwatch_core.redaction import redact_task
-from starwatch_core.schemas import MetricSample, Page, Run, Task, TaskCreate, TaskPatch, User
+from starwatch_core.schemas import (
+    MetricSample,
+    Page,
+    Run,
+    ScheduleInput,
+    Task,
+    TaskCreate,
+    TaskPatch,
+    User,
+)
 from starwatch_scheduler.auth import owner_scope, require_user
 from starwatch_scheduler.config import SEARCH_MAX_LENGTH
 from starwatch_scheduler.executor import run_manual
@@ -54,6 +64,19 @@ async def create_task(
 ) -> Task:
     """创建任务。"""
     return redact_task(await _tasks(request).create_task(body, owner_id=owner_scope(request, user)))
+
+
+@router.post("/schedule-preview")
+async def preview_schedule(
+    body: ScheduleInput,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+    task_id: str | None = None,
+) -> list[datetime]:
+    """预览接下来三次运行，使用与任务执行相同的调度逻辑。"""
+    return await _tasks(request).preview_schedule(
+        body, task_id, owner_id=owner_scope(request, user)
+    )
 
 
 @router.get("/{task_id}", response_model=Task)

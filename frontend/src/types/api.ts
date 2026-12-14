@@ -25,6 +25,7 @@ export interface Health {
 }
 
 export interface Schedule {
+  timezone: 'UTC' | 'UTC+08:00'
   kind: 'cron' | 'interval'
   expression: string
   interval_seconds: number | null
@@ -113,6 +114,7 @@ export interface TaskCreate {
   description: string
   enabled: boolean
   schedule: string
+  schedule_timezone: Schedule['timezone']
   task_type: TaskType
   target_type: TargetType
   compare_enabled: boolean

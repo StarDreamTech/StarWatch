@@ -52,3 +52,14 @@ def test_next_interval_skips_missed_ticks() -> None:
     upcoming = advance_next(schedule, start, now)
     assert upcoming > now
     assert (upcoming - now).total_seconds() <= 30
+
+
+def test_local_cron_month_and_week_rollover() -> None:
+    """北京时间凌晨可能落在 UTC 的前一天、前一周甚至前一年。"""
+    after = datetime(2025, 12, 31, 15, tzinfo=UTC)
+    month = parse_schedule("5 0 1 * *").as_schedule("UTC+08:00")
+    assert next_occurrence(month, after) == datetime(2025, 12, 31, 16, 5, tzinfo=UTC)
+    week = parse_schedule("0 1 * * 1,3").as_schedule("UTC+08:00")
+    assert next_occurrence(week, after) == datetime(2026, 1, 4, 17, tzinfo=UTC)
+    legacy = month.model_validate({"kind": "cron", "expression": "5 0 1 * *"})
+    assert next_occurrence(legacy, after) == datetime(2026, 1, 1, 0, 5, tzinfo=UTC)

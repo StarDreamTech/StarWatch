@@ -104,12 +104,23 @@ class Health(_StrictModel):
     edition: Literal["community", "hosted"] = "community"
 
 
+ScheduleTimezone = Literal["UTC", "UTC+08:00"]
+
+
+class ScheduleInput(_StrictModel):
+    """创建任务和预览计划共用的五段 Cron 或间隔。"""
+
+    schedule: str = Field(min_length=1, max_length=SCHEDULE_MAX_LENGTH)
+    schedule_timezone: ScheduleTimezone = "UTC"
+
+
 class Schedule(_StrictModel):
     """已经解析过的调度。"""
 
     kind: ScheduleKind
     expression: str
     interval_seconds: int | None = None
+    timezone: ScheduleTimezone = "UTC"
 
 
 class RequestSpec(_StrictModel):
@@ -232,13 +243,12 @@ class NotifySpec(_StrictModel):
 LogRetention = Literal["forever", "30d", "errors_only"]
 
 
-class TaskCreate(_StrictModel):
+class TaskCreate(ScheduleInput):
     """创建任务的请求体。schedule 在服务层解析。"""
 
     name: str = Field(min_length=1, max_length=NAME_MAX_LENGTH)
     description: str = Field(default="", max_length=DESCRIPTION_MAX_LENGTH)
     enabled: bool = True
-    schedule: str = Field(min_length=1, max_length=SCHEDULE_MAX_LENGTH)
     task_type: TaskType
     target_type: TargetType = "auto"
     compare_enabled: bool = True

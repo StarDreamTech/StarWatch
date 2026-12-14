@@ -3,6 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *, [data-theme='dark'], [data-theme='dark'] *));
 
 :root {
+  --sw-accent-text: #036b91;
   --sw-cyan: #06b6d4;
   --sw-cyan-hover: #0891b2;
   --sw-highlight: #22d3ee;
@@ -54,6 +55,7 @@
 
 .dark,
 [data-theme='dark'] {
+  --sw-accent-text: #67e8f9;
   --sw-canvas: #060b16;
   --lp-bg: #040814;
   --lp-card: rgb(11 19 37 / 88%);
@@ -817,18 +819,18 @@ button {
 }
 
 .field {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.field span,
+.field > span,
 .check span {
   color: var(--sw-muted);
   font-size: 13px;
 }
 .control,
 .field input,
-.field select,
 .field textarea {
   width: 100%;
   border: 1px solid var(--sw-border);
@@ -842,7 +844,6 @@ button {
 }
 .control:focus,
 .field input:focus,
-.field select:focus,
 .field textarea:focus,
 .search input:focus {
   border-color: var(--sw-cyan);
@@ -1097,12 +1098,11 @@ button {
 
 .pair-row {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 8px;
 }
 .pair-row input,
-.rule-grid input,
-.rule-grid select {
+.rule-grid input {
   width: 100%;
   border: 1px solid var(--sw-border);
   border-radius: 6px;
@@ -1266,7 +1266,7 @@ button {
 }
 .debug-address {
   display: grid;
-  grid-template-columns: 94px minmax(0, 1fr);
+  grid-template-columns: 109px minmax(0, 1fr);
   gap: 6px;
   padding: 12px;
 }

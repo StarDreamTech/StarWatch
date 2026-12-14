@@ -2,7 +2,8 @@
 import { onMounted, ref } from 'vue'
 import { api } from '@/lib/client'
 import { formatDateTime } from '@/lib/format'
-import { bilibili, type MonitorTemplate, type HistoryEntry } from '@/lib/monitor'
+import { Copy, FileJson, Link2Off } from '@lucide/vue'
+import { type MonitorTemplate, type HistoryEntry } from '@/lib/monitor'
 import { useUiStore } from '@/stores/ui'
 
 const props = defineProps<{ collection: 'templates' | 'history' }>()
@@ -13,6 +14,7 @@ const error = ref('')
 const more = ref(false)
 const busy = ref(false)
 async function load() {
+  error.value = ''
   busy.value = true
   try {
     const list = await api<(MonitorTemplate | HistoryEntry)[]>(
@@ -58,18 +60,15 @@ onMounted(load)
 </script>
 <template>
   <section class="card form-card">
-    <div class="toolbar">
-      <h2>{{ collection === 'history' ? '请求历史' : '监控模板' }}</h2>
+    <div v-if="collection === 'history'" class="toolbar">
+      <h2>请求历史</h2>
       <button class="btn-ghost" @click="$emit('close')">收起</button>
     </div>
     <p v-if="collection === 'history'" class="hint">
       只保存试跑配置，不保存响应。导入后可继续编辑，不会自动发送。
     </p>
-    <div v-else class="saved-line">
-      <strong>{{ bilibili.name }} · 每天一次</strong>
-      <RouterLink class="btn-primary" to="/pages/new?template=bilibili">输入 UID 使用</RouterLink>
-    </div>
-    <div class="saved-list">
+    <p v-else class="hint">只有你能管理这里的模板，拿到分享链接的人可以使用。</p>
+    <div :class="{ 'saved-list': collection === 'history' }">
       <div v-for="row in rows" :key="row.id" class="saved-line">
         <template v-if="'request' in row">
           <div>
@@ -86,25 +85,61 @@ onMounted(load)
           <button class="btn-ghost" @click="remove(row.id)">删除</button>
         </template>
         <template v-else>
-          <strong>{{ row.name }} · {{ row.label }}</strong>
+          <div class="personal">
+            <strong><FileJson :size="16" />{{ row.name }}</strong>
+            <p class="hint">
+              填写{{ row.label }} · {{ row.rules.map((rule) => rule.name).join('、') }}
+            </p>
+            <code>{{ row.endpoint }}</code>
+          </div>
           <RouterLink class="btn-ghost" :to="'/pages/new?template=' + row.id">使用模板</RouterLink>
-          <button class="btn-ghost" @click="copy(row.id)">复制链接</button>
-          <button class="btn-ghost" @click="remove(row.id)">取消分享</button>
+          <button class="btn-ghost" @click="copy(row.id)"><Copy :size="14" />复制链接</button>
+          <button class="btn-ghost" @click="remove(row.id)"><Link2Off :size="14" />取消分享</button>
         </template>
       </div>
     </div>
-    <p v-if="!busy && !rows.length" class="hint">
+    <p v-if="!busy && !rows.length && !error" class="guide">
       {{
         collection === 'history'
           ? '还没有试跑记录'
-          : '在监控的「设置计划」里，可把 GET 请求保存为自己的模板。'
+          : '还没有模板。在「新建监控」中配置带查询参数的 HTTPS GET 请求，提取 JSON 字段后，在「设置计划」里选择「保存为模板并分享」。'
       }}
     </p>
     <button v-if="more" class="btn-ghost" :disabled="busy" @click="load">加载更多</button>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="busy" class="hint">正在加载…</p>
+    <p v-if="error" role="alert">{{ error }} <button @click="load">重试</button></p>
   </section>
 </template>
 <style scoped>
+.form-card {
+  padding: 18px;
+}
+.guide {
+  color: var(--sw-muted);
+  background: var(--sw-panel-elevated);
+  padding: 18px;
+  border-radius: 9px;
+  line-height: 1.9;
+}
+.personal {
+  display: grid;
+  gap: 6px;
+}
+.personal strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.personal svg {
+  color: var(--sw-accent-text);
+  flex: none;
+}
+.personal code {
+  color: var(--sw-faint);
+  font-size: 12px;
+}
+
 .saved-line {
   display: flex;
   align-items: center;

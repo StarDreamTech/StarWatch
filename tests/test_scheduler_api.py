@@ -429,3 +429,38 @@ def test_log_retention_changes_filter_confirm_delete_and_keep_metrics() -> None:
         assert [r["metrics"]["count"] for r in client.get(path + "/metrics").json()] == [0, 1, 2]
         notices = client.get("/api/notifications").json()["items"]
         assert any(not item["run_available"] for item in notices if item["run_id"] == timed["id"])
+
+
+def test_schedule_preview_and_replace_timezone() -> None:
+    """预览与保存一致，旧客户端修改任务不重置时区，非法日期不能保存。"""
+    app = create_app(_settings(), repo=MemoryRepository(), fetcher=FakeFetcher())
+    with TestClient(app) as client:
+        preview = "/api/tasks/schedule-preview"
+        rule = {"schedule": "15 9 * * *", "schedule_timezone": "UTC+08:00"}
+        times = client.post(preview, json=rule).json()
+        assert len(times) == 3 and all("T01:15:00" in t for t in times)
+        assert client.get("/api/tasks").json()["total"] == 0
+        task = client.post("/api/tasks", json={**_page_task(), **rule}).json()
+        assert task["next_run_at"] == times[0]
+        path = "/api/tasks/" + task["id"]
+        updated = client.put(path, json={**_page_task(), "schedule": rule["schedule"]}).json()
+        assert updated["schedule"]["timezone"] == "UTC+08:00"
+        assert updated["next_run_at"] == times[0]
+        rule["schedule_timezone"] = "UTC"
+        updated = client.put(path, json={**_page_task(), **rule}).json()
+        assert "T09:15:00" in updated["next_run_at"]
+        assert client.post(preview, json={"schedule": "0 0 31 2 *"}).status_code == 422
+        assert client.post(preview, json={"schedule": "every 2s"}).status_code == 422
+        assert client.post(preview, json={**rule, "schedule_timezone": "bad"}).status_code == 422
+
+
+def test_preview_keeps_existing_interval_anchor() -> None:
+    """编辑时预览从原计划继续计算，不从编辑时刻重新起算。"""
+    app = create_app(_settings(), repo=MemoryRepository(), fetcher=FakeFetcher())
+    with TestClient(app) as client:
+        task = client.post("/api/tasks", json=_page_task()).json()
+        url = "/api/tasks/schedule-preview"
+        rule = {"schedule": "every 1 minute", "schedule_timezone": "UTC+08:00"}
+        times = client.post(url, params={"task_id": task["id"]}, json=rule).json()
+        assert times[0] == task["next_run_at"]
+        assert client.post(url, params={"task_id": "missing"}, json=rule).status_code == 404

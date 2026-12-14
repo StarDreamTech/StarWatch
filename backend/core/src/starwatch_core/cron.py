@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 from croniter import croniter
 
@@ -21,7 +21,7 @@ from starwatch_core.constants import (
     SECONDS_PER_MINUTE,
 )
 from starwatch_core.errors import ScheduleError
-from starwatch_core.schemas import Schedule, ScheduleKind
+from starwatch_core.schemas import Schedule, ScheduleKind, ScheduleTimezone
 
 _INTERVAL = re.compile(
     r"^(?:every\s+|@every\s+)?(\d+)\s*([a-z]+)$",
@@ -38,10 +38,11 @@ class ParsedSchedule:
     expression: str
     interval_seconds: int | None
 
-    def as_schedule(self) -> Schedule:
+    def as_schedule(self, zone: ScheduleTimezone = "UTC") -> Schedule:
         """转换成可持久化的调度模型。"""
         return Schedule(
             kind=self.kind,
+            timezone=zone,
             expression=self.expression,
             interval_seconds=self.interval_seconds,
         )
@@ -99,8 +100,12 @@ def next_occurrence(schedule: Schedule, after: datetime) -> datetime:
         if schedule.interval_seconds is None:
             raise ScheduleError("间隔调度缺少秒数")
         return moment + timedelta(seconds=schedule.interval_seconds)
-    iterator = croniter(schedule.expression, moment)
-    upcoming = iterator.get_next(datetime)
+    zone = UTC if schedule.timezone == "UTC" else timezone(timedelta(hours=8))
+    try:
+        iterator = croniter(schedule.expression, moment.astimezone(zone))
+        upcoming = iterator.get_next(datetime)
+    except (ValueError, OverflowError) as exc:
+        raise ScheduleError("找不到下一次运行时间，请检查月份和日期") from exc
     if not isinstance(upcoming, datetime):
         raise ScheduleError("cron 表达式没有算出下一次时间")
     return _aware(upcoming)

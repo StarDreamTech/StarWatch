@@ -1,4 +1,15 @@
 <script setup lang="ts">
+import AppSelect from '@/components/common/AppSelect.vue'
+import {
+  Check,
+  CheckCircle2,
+  ChartSpline,
+  ListChecks,
+  Plus,
+  Search,
+  Trash2,
+  Braces,
+} from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { jsonFields } from '@/lib/monitor'
 import type { RuleDraft } from '@/lib/taskDraft'
@@ -47,17 +58,18 @@ function toggle(field: RuleDraft) {
   <div class="json-fields">
     <div v-if="body" class="picker">
       <div class="toolbar">
-        <h2>响应字段</h2>
+        <h2><Braces :size="17" />响应字段</h2>
         <span class="hint">点击选择，可多选</span>
       </div>
       <p v-if="!fields" class="banner banner-danger">响应不是完整 JSON，请检查试跑结果。</p>
       <template v-else>
-        <input
-          v-model="filter"
-          class="control"
-          placeholder="搜索字段或路径"
-          aria-label="搜索响应字段"
-        />
+        <label class="search-field"
+          ><Search :size="15" /><input
+            v-model="filter"
+            class="control"
+            placeholder="搜索字段或路径"
+            aria-label="搜索响应字段"
+        /></label>
         <div class="field-list">
           <button
             v-for="field in matching"
@@ -66,7 +78,9 @@ function toggle(field: RuleDraft) {
             :aria-pressed="rules.some((r) => r.expression === field.expression)"
             @click="toggle(field)"
           >
-            <span>{{ rules.some((r) => r.expression === field.expression) ? '✓' : '＋' }}</span>
+            <span class="pick"
+              ><Check v-if="rules.some((r) => r.expression === field.expression)" :size="13"
+            /></span>
             <code>{{ field.expression }}</code
             ><b>{{ field.sample }}</b>
           </button>
@@ -77,18 +91,32 @@ function toggle(field: RuleDraft) {
     </div>
     <div class="picker">
       <div class="toolbar">
-        <h2>监控字段 · {{ rules.length }}</h2>
-        <span class="hint">选「整数」后自动绘制趋势</span>
+        <h2>
+          <ListChecks :size="18" />监控字段 <small>{{ rules.length }}</small>
+        </h2>
+        <span class="hint"><ChartSpline :size="14" /> 整数自动绘制趋势</span>
       </div>
       <p v-if="!rules.length" class="hint">从响应中选择要记录的值，或手动添加字段。</p>
       <div v-for="(rule, i) in rules" :key="i" class="rule">
-        <div class="toolbar">
+        <div class="rule-head">
           <input v-model="rule.name" class="control" placeholder="字段名" aria-label="字段名" />
-          <select v-model="rule.value_type" class="control" aria-label="字段类型">
-            <option value="text">文本</option>
-            <option value="integer">整数</option>
-          </select>
-          <button type="button" class="btn-ghost" @click="rules.splice(i, 1)">移除</button>
+          <AppSelect
+            v-model="rule.value_type"
+            aria-label="字段类型"
+            :options="[
+              { value: 'text', label: '文本' },
+              { value: 'integer', label: '整数' },
+            ]"
+          />
+          <button
+            type="button"
+            class="icon-btn"
+            :aria-label="'移除 ' + rule.name"
+            title="移除字段"
+            @click="rules.splice(i, 1)"
+          >
+            <Trash2 :size="15" />
+          </button>
         </div>
         <input
           v-model="rule.expression"
@@ -97,7 +125,10 @@ function toggle(field: RuleDraft) {
           aria-label="JSONPath"
         />
         <div v-if="preview[i]" :class="preview[i].error ? 'banner banner-danger' : 'value'">
-          {{ preview[i].error || '提取结果 ' + preview[i].value }}
+          <template v-if="preview[i].error">{{ preview[i].error }}</template
+          ><template v-else
+            ><CheckCircle2 :size="14" />提取结果 <strong>{{ preview[i].value }}</strong></template
+          >
         </div>
       </div>
       <div class="toolbar">
@@ -114,7 +145,7 @@ function toggle(field: RuleDraft) {
             })
           "
         >
-          ＋ 添加字段
+          <Plus :size="14" /> 添加字段
         </button>
         <button
           v-if="body"
@@ -123,7 +154,7 @@ function toggle(field: RuleDraft) {
           :disabled="busy || !rules.length"
           @click="$emit('preview')"
         >
-          {{ busy ? '提取中…' : '验证提取' }}
+          <ListChecks :size="15" />{{ busy ? '提取中…' : '验证提取' }}
         </button>
       </div>
       <p class="hint">JSONPath 用 $ 表示整个响应。验证使用当前样本，不会再次请求目标网站。</p>
@@ -150,15 +181,77 @@ function toggle(field: RuleDraft) {
   border: 1px solid var(--sw-border);
   border-radius: 10px;
 }
-.rule .toolbar input {
-  flex: 1;
-  min-width: 90px;
+.rule-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px auto;
+  gap: 8px;
+  align-items: center;
 }
-.rule select {
-  width: auto;
+.rule-head input {
+  min-width: 0;
+  font-weight: 600;
+}
+.rule-head .icon-btn {
+  border-color: transparent;
+  background: none;
+  color: var(--sw-muted);
+}
+.rule-head .icon-btn:hover {
+  color: var(--sw-rose);
+  background: #f43f5e12;
+}
+.rule .mono {
+  font-size: 13px;
+  min-width: 0;
+  color: var(--sw-muted);
+}
+h2,
+.toolbar .hint,
+.value,
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+h2 svg,
+.toolbar .hint svg {
+  color: var(--sw-accent-text);
+}
+h2 small {
+  background: var(--sw-canvas);
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.search-field {
+  position: relative;
+}
+.search-field svg {
+  position: absolute;
+  left: 11px;
+  color: var(--sw-muted);
+}
+.search-field input {
+  padding-left: 34px;
+}
+.pick {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1px solid var(--sw-border-strong);
+  display: grid;
+  place-items: center;
+}
+[aria-pressed='true'] .pick {
+  background: var(--sw-cyan-hover);
+  color: white;
+  border-color: transparent;
 }
 .field-list {
   max-height: 365px;
+  display: grid;
+  gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
   overflow: auto;
 }
 .field-list button {
@@ -179,7 +272,6 @@ function toggle(field: RuleDraft) {
 .field-list button[aria-pressed='true'] {
   background: color-mix(in srgb, var(--sw-cyan) 12%, transparent);
   color: var(--sw-ink);
-  box-shadow: inset 3px 0 var(--sw-cyan);
 }
 .field-list code,
 .value {
@@ -193,7 +285,6 @@ function toggle(field: RuleDraft) {
 }
 .value {
   font-size: 13px;
-  font-weight: 600;
-  color: var(--sw-cyan-hover);
+  color: var(--sw-accent-text);
 }
 </style>

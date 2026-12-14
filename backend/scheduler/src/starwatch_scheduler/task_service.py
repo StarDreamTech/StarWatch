@@ -14,11 +14,11 @@ from starwatch_core.bootstrap import (
     requesters,
     task_handlers,
 )
-from starwatch_core.cron import next_occurrence, parse_schedule, utcnow
+from starwatch_core.cron import advance_next, next_occurrence, parse_schedule, utcnow
 from starwatch_core.errors import NotFoundError, StarWatchError
 from starwatch_core.protocols import Extractor, ProxyProvider
 from starwatch_core.redaction import merge_preserved_secrets
-from starwatch_core.schemas import Schedule, Task, TaskCreate, TaskType
+from starwatch_core.schemas import Schedule, ScheduleInput, Task, TaskCreate, TaskType
 from starwatch_scheduler.repository import TaskRepository
 
 
@@ -42,14 +42,11 @@ class TaskService:
         """替换配置。调度表达式没变时保留原来的下次运行时间。"""
         existing = await self._require(task_id, owner_id=owner_id)
         body = merge_preserved_secrets(existing, body)
+        if "schedule_timezone" not in body.model_fields_set:
+            body = body.model_copy(update={"schedule_timezone": existing.schedule.timezone})
         schedule = _validated_schedule(body)
         now = utcnow()
-        next_run = existing.next_run_at
-        if (
-            schedule.expression != existing.schedule.expression
-            or schedule.kind != existing.schedule.kind
-        ):
-            next_run = next_occurrence(schedule, now)
+        next_run = _first_run(schedule, now, existing)
         task = existing.model_copy(
             update={
                 "name": body.name,
@@ -75,6 +72,17 @@ class TaskService:
             }
         )
         return await self._repo.save_task(task)
+
+    async def preview_schedule(
+        self, body: ScheduleInput, task_id: str | None, *, owner_id: str | None = None
+    ) -> list[datetime]:
+        """编辑已有任务时沿用原调度节拍。逾期任务启用后会在下一轮调度中运行。"""
+        existing = await self._require(task_id, owner_id=owner_id) if task_id else None
+        schedule = parse_schedule(body.schedule).as_schedule(body.schedule_timezone)
+        now = utcnow()
+        due = _first_run(schedule, now, existing)
+        second = advance_next(schedule, due, now)
+        return [max(due, now), second, next_occurrence(schedule, second)]
 
     async def set_enabled(
         self, task_id: str, enabled: bool, *, owner_id: str | None = None
@@ -121,10 +129,23 @@ class TaskService:
         return task
 
 
+def _first_run(schedule: Schedule, now: datetime, existing: Task | None) -> datetime:
+    """仅在调度规则改变时重算下次运行。固定间隔的时区仅用于显示。"""
+    if existing is not None and (
+        schedule.expression == existing.schedule.expression
+        and schedule.kind == existing.schedule.kind
+        and (
+            schedule.interval_seconds is not None or schedule.timezone == existing.schedule.timezone
+        )
+    ):
+        return existing.next_run_at
+    return next_occurrence(schedule, now)
+
+
 def _validated_schedule(body: TaskCreate) -> Schedule:
     """检查插件、提取规则和调度表达式。"""
     register_builtins()
-    schedule = parse_schedule(body.schedule).as_schedule()
+    schedule = parse_schedule(body.schedule).as_schedule(body.schedule_timezone)
     requesters.get(body.requester.name)
     provider = cast(ProxyProvider, proxies.get(body.proxy.provider))
     provider.validate(body.proxy.params)

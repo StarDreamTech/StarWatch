@@ -74,6 +74,17 @@ const router = createRouter({
       },
     },
     {
+      path: '/pages/templates',
+      name: 'pages-templates',
+      component: () => import('@/views/TemplatesView.vue'),
+      meta: {
+        title: '监控模板',
+        description: '选择模板，填入参数，试跑后即可设置采集计划。',
+        module: 'pages',
+        crumbs: ['内容监控', '监控模板'],
+      },
+    },
+    {
       path: '/pages/:id',
       name: 'pages-edit',
       component: () => import('@/views/TaskFormView.vue'),

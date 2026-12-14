@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/common/AppSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
@@ -34,6 +35,14 @@ function comparable(version: RunSummary): boolean {
     ['baseline', 'changed', 'unchanged', 'success'].includes(version.outcome)
   )
 }
+
+const versionOptions = computed(() =>
+  versions.value.map((v) => ({
+    value: v.id,
+    label: [formatDateTime(v.started_at), OUTCOME_LABEL[v.outcome], v.id.slice(0, 8)].join(' · '),
+    disabled: !comparable(v),
+  })),
+)
 
 function clearComparison() {
   comparison.value = null
@@ -220,32 +229,21 @@ watch(
         <div class="grid-2">
           <label class="field"
             >对比前版本
-            <select v-model="beforeId" :disabled="comparisonLoading" @change="clearComparison">
-              <option value="">对比后版本的上次成功快照</option>
-              <option
-                v-for="version in versions"
-                :key="version.id"
-                :value="version.id"
-                :disabled="!comparable(version)"
-              >
-                {{ formatDateTime(version.started_at) }} · {{ OUTCOME_LABEL[version.outcome] }} ·
-                {{ version.id.slice(0, 8) }}
-              </option>
-            </select>
+            <AppSelect
+              v-model="beforeId"
+              :disabled="comparisonLoading"
+              :options="[{ value: '', label: '对比后版本的上次成功快照' }, ...versionOptions]"
+              @change="clearComparison"
+            />
           </label>
           <label class="field"
             >对比后版本
-            <select v-model="afterId" :disabled="comparisonLoading" @change="clearComparison">
-              <option
-                v-for="version in versions"
-                :key="version.id"
-                :value="version.id"
-                :disabled="!comparable(version)"
-              >
-                {{ formatDateTime(version.started_at) }} · {{ OUTCOME_LABEL[version.outcome] }} ·
-                {{ version.id.slice(0, 8) }}
-              </option>
-            </select>
+            <AppSelect
+              v-model="afterId"
+              :disabled="comparisonLoading"
+              :options="versionOptions"
+              @change="clearComparison"
+            />
           </label>
         </div>
         <div class="toolbar">

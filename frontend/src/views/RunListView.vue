@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/common/AppSelect.vue'
 import { ScrollText } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -194,10 +195,13 @@ function runById(id: string): RunSummary | undefined {
       /></label>
       <label class="field">
         结果
-        <select v-model="outcome">
-          <option value="">全部</option>
-          <option v-for="(label, key) in OUTCOME_LABEL" :key="key" :value="key">{{ label }}</option>
-        </select>
+        <AppSelect
+          v-model="outcome"
+          :options="[
+            { value: '', label: '全部' },
+            ...Object.entries(OUTCOME_LABEL).map(([value, label]) => ({ value, label })),
+          ]"
+        />
       </label>
       <label class="field"
         >开始日期<input v-model="dateFrom" type="date" :max="dateTo || undefined"
