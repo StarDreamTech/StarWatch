@@ -1,20 +1,26 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
+
+const links = ref<HTMLElement>()
+const ready = ref(false)
+
+function mountNavigation() {
+  const nav = (window as Window & { StarDreamNav?: { mount(el: HTMLElement): void } }).StarDreamNav
+  if (!nav || !links.value) return
+  nav.mount(links.value)
+  ready.value = true
+}
 
 // Both shared scripts expect the navigation and the account slot to already exist.
 onMounted(() => {
-  for (const path of ['nav/sdt-theme.js?v=20261214', 'js/auth.js?v=27']) {
+  mountNavigation()
+  for (const path of ['nav/sdt-theme.js?v=family1', 'js/auth.js?v=27']) {
     const src = 'https://stardreamfly.com/' + path
     if (document.querySelector('script[src="' + src + '"]')) continue
     const script = document.createElement('script')
     script.async = false
     script.src = src
-    if (path.startsWith('nav/'))
-      script.onload = () => {
-        const start = document.querySelector('a[data-sdt="start"]')
-        start?.classList.remove('is-current')
-        start?.removeAttribute('aria-current')
-      }
+    if (path.startsWith('nav/')) script.onload = mountNavigation
     document.body.appendChild(script)
   }
 })
@@ -22,36 +28,10 @@ onMounted(() => {
 <template>
   <div class="sdt-top-shell">
     <header class="sdt-bar">
-      <nav class="sdt-links" aria-label="星梦产品矩阵">
-        <a data-sdt="start" href="https://stardreamfly.com/">星梦启航</a>
-        <a data-sdt="ai" href="https://ai.stardreamfly.com/">星门 AI</a>
-        <a data-sdt="blog" href="https://stardreamfly.com/blog/">技术博客</a>
-        <a data-sdt="learn" href="https://learnspider.stardreamfly.com/">爬虫百战成神</a>
-        <a data-sdt="lock" href="https://lock.stardreamfly.com/">星锁 Cloud</a>
-        <a data-sdt="watch" class="is-current" aria-current="page" href="/">
-          <span class="sdt-nav-ico" aria-hidden="true" style="color: #22d3ee">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path
-                d="M12 8c.6 2.3 1.7 3.4 4 4-2.3.6-3.4 1.7-4 4-.6-2.3-1.7-3.4-4-4 2.3-.6 3.4-1.7 4-4Z"
-                fill="currentColor"
-                stroke="none"
-              />
-              <path d="M12 12l6.2-6.2" />
-              <circle cx="16.2" cy="7.8" r="1.45" fill="#34d399" stroke="none" />
-            </svg>
-          </span>
-          星哨监控
-        </a>
-        <a data-sdt="tech" href="https://tech.stardreamfly.com/">星梦科技</a>
-        <a data-sdt="more" href="https://stardreamfly.com/more/support">+更多</a>
+      <nav ref="links" v-show="ready" class="sdt-links" data-sdt-managed aria-label="星梦产品矩阵"></nav>
+      <nav v-if="!ready" class="sdt-links-fallback" aria-label="星梦产品矩阵">
+        <a href="https://stardreamfly.com/">星梦启航</a>
+        <a data-sdt="watch" aria-current="page" href="/">星哨监控</a>
       </nav>
       <div class="nav-links sdt-tools">
         <button
@@ -69,3 +49,10 @@ onMounted(() => {
     </header>
   </div>
 </template>
+
+<style scoped>
+.sdt-links-fallback {
+  display: flex;
+  gap: 1rem;
+}
+</style>
