@@ -10,9 +10,9 @@ import type { TaskDraft } from '@/lib/taskDraft'
 const props = defineProps<{ draft: TaskDraft; monitor: boolean }>()
 const draft = toRef(props, 'draft')
 const retentionOptions = [
-  { value: 'forever', label: '永久保留', hint: '保留每次运行的日志和正文' },
-  { value: '30d', label: '保留 30 天', hint: '正常日志和正文到期自动删除' },
-  { value: 'errors_only', label: '仅保留异常', hint: '正常日志和正文直接丢弃' },
+  { value: 'forever', label: '永久保留', hint: '保存每次响应正文' },
+  { value: '30d', label: '保留 30 天', hint: '到期只清除正常响应正文' },
+  { value: 'errors_only', label: '仅保留异常正文', hint: '正常运行不存原始正文' },
 ]
 </script>
 <template>
@@ -31,7 +31,7 @@ const retentionOptions = [
       <slot v-if="draft.enabled" />
     </div>
     <div class="grid min-w-0 gap-2 border-t border-line pt-4">
-      <h3 id="retention-label" class="font-semibold">运行日志与响应正文</h3>
+      <h3 id="retention-label" class="font-semibold">原始响应正文</h3>
       <VRadioGroup
         v-model="draft.logRetention"
         name="logRetention"
@@ -53,7 +53,7 @@ const retentionOptions = [
         </VRadio>
       </VRadioGroup>
       <p class="hint">
-        异常日志始终保留。仅影响之后的运行，已有日志沿用原期限。{{
+        每次运行的时间、状态码、耗时和提取结果都保留。异常正文始终保留。更改只影响后续运行。{{
           monitor ? '数值曲线和最新对比快照独立保留。' : ''
         }}
       </p>

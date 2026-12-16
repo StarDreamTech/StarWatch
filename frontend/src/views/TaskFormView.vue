@@ -550,10 +550,6 @@ async function runNow() {
   saving.value = true
   try {
     const result = await api<Run>(`/tasks/${editingId.value}/run`, { method: 'POST' })
-    if (!result.log_retained) {
-      ui.flash(result.summary + ' · 正常运行，按设置未保存日志')
-      return
-    }
     await router.push(`/runs/${result.id}`)
   } catch (caught) {
     error.value = caught instanceof ApiError ? caught.message : '运行失败'

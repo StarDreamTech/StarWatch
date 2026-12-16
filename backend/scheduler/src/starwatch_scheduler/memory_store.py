@@ -19,6 +19,7 @@ from starwatch_core.schemas import (
     Task,
     User,
 )
+from starwatch_scheduler.activity import ACTIVITY_LIMIT, Activity, RunPoint
 from starwatch_scheduler.saved_requests import Collection, SavedItem
 
 
@@ -182,8 +183,48 @@ class MemoryRepository:
     async def save_task(self, task: Task) -> Task:
         """替换任务。"""
         async with self._lock:
+            current = self._tasks[task.id]
+            task = task.model_copy(update={"is_public": current.is_public})
             self._tasks[task.id] = task
             return task
+
+    async def set_visibility(self, task_id: str, owner_id: str, visible: bool) -> Task | None:
+        """在同一把锁中检查所有者和更改可见性。"""
+        async with self._lock:
+            task = self._tasks.get(task_id)
+            if not task or task.owner_id != owner_id:
+                return None
+            task = task.model_copy(update={"is_public": visible, "updated_at": utcnow()})
+            self._tasks[task_id] = task
+            return task
+
+    async def public_tasks(self, limit: int, offset: int) -> tuple[list[Task], int]:
+        """仅返回主动公开的任务。"""
+        rows = sorted(
+            (t for t in self._tasks.values() if t.is_public and t.owner_id),
+            key=lambda t: (t.created_at, t.id),
+            reverse=True,
+        )
+        return rows[offset : offset + limit], len(rows)
+
+    async def activity(self, tasks: list[Task]) -> dict[str, Activity]:
+        """与 Mongo 一样，每项单独截取近期历史。"""
+        result = {}
+        for task in tasks:
+            runs = sorted(
+                (
+                    r
+                    for r in self._runs.values()
+                    if r.task_id == task.id and r.owner_id == task.owner_id
+                ),
+                key=lambda r: (r.started_at, r.id),
+                reverse=True,
+            )[:ACTIVITY_LIMIT]
+            result[task.id] = Activity(
+                runs=[RunPoint.model_validate(r, from_attributes=True) for r in runs],
+                samples=await self.metric_samples(task.id, task.owner_id, ACTIVITY_LIMIT),
+            )
+        return result
 
     async def rename_task(
         self, task_id: str, name: str, updated_at: datetime, *, owner_id: str | None
@@ -298,8 +339,7 @@ class MemoryRepository:
                 self._metrics.setdefault((run.owner_id, run.task_id), {})[run.id] = MetricSample(
                     started_at=run.started_at, metrics=run.metrics
                 )
-            if run.log_retained:
-                self._runs[run.id] = run
+            self._runs[run.id] = run
             return run
 
     async def list_runs(
@@ -316,7 +356,6 @@ class MemoryRepository:
     ) -> tuple[list[Run], int]:
         """按开始时间倒序分页。"""
         async with self._lock:
-            self._expire_runs()
             items = [
                 run
                 for run in self._runs.values()
@@ -340,18 +379,25 @@ class MemoryRepository:
 
     async def available_runs(self, ids: list[str], owner_id: str | None) -> set[str]:
         """检查通知关联的运行日志是否仍然存在。"""
-        self._expire_runs()
         return {key for key in ids if key in self._runs and self._runs[key].owner_id == owner_id}
 
-    def _expire_runs(self) -> None:
-        now = utcnow()
-        for key in [k for k, run in self._runs.items() if run.expires_at and run.expires_at <= now]:
-            del self._runs[key]
+    async def expire_bodies(self, now: datetime) -> None:
+        """到期后仍保留运行记录和提取结果。"""
+        async with self._lock:
+            for key, run in self._runs.items():
+                if run.expires_at and run.expires_at <= now and run.body_retained:
+                    self._runs[key] = run.model_copy(
+                        update={
+                            "body": "",
+                            "body_retained": False,
+                            "body_truncated": False,
+                            "expires_at": None,
+                        }
+                    )
 
     async def get_run(self, run_id: str) -> Run | None:
         """读取运行记录。"""
         async with self._lock:
-            self._expire_runs()
             return self._runs.get(run_id)
 
     async def get_snapshot(self, task_id: str) -> Snapshot | None:

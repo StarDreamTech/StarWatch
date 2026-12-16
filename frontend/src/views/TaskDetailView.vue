@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { VBtn } from 'vuetify/components/VBtn'
 import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
 import MetricCharts from '@/components/common/MetricCharts.vue'
+import TaskVisibility from '@/components/common/TaskVisibility.vue'
 import TaskRename from '@/components/common/TaskRename.vue'
 import TaskActivity from '@/components/common/TaskActivity.vue'
 import TaskStatus from '@/components/common/TaskStatus.vue'
@@ -87,7 +88,7 @@ watch(
   { immediate: true },
 )
 
-// Manual collection uses the saved task and stays on the chart even when no log is retained.
+// Manual collection uses the saved task and stays on the chart.
 async function collect() {
   const current = task.value
   if (!current || current.running || running.value || current.task_type === 'load_test') return
@@ -105,6 +106,10 @@ async function collect() {
   } finally {
     if (task.value?.id === current.id) running.value = false
   }
+}
+
+function visibilityChanged(saved: Task) {
+  if (task.value?.id === saved.id) task.value = { ...task.value, is_public: saved.is_public }
 }
 
 function renamed(saved: Task) {
@@ -126,6 +131,12 @@ function renamed(saved: Task) {
               <TaskRename v-if="task" :key="task.id" :task="task" @saved="renamed" />
             </div>
             <TaskStatus v-if="task" :task="task" />
+            <TaskVisibility
+              v-if="task"
+              :key="'share' + task.id"
+              :task="task"
+              @saved="visibilityChanged"
+            />
           </div>
           <div
             v-if="task"

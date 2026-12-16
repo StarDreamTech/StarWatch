@@ -11,6 +11,7 @@ declare module 'vue-router' {
     crumbs: string[]
     taskType?: TaskType
     fullscreen?: boolean
+    publicView?: boolean
   }
 }
 
@@ -32,6 +33,18 @@ function detailRoute(taskType: TaskType, module: ModuleId): RouteRecordRaw {
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    {
+      path: '/public/:id?',
+      name: 'public-monitor',
+      component: () => import('@/views/PublicTasksView.vue'),
+      meta: {
+        title: '公开监控',
+        description: '浏览已公开的任务与数据趋势',
+        module: 'pages',
+        crumbs: ['公开监控'],
+        publicView: true,
+      },
+    },
     {
       path: '/welcome',
       name: 'welcome',

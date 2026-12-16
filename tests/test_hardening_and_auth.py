@@ -297,6 +297,55 @@ def test_stardream_oauth_isolation_and_admin_dashboard() -> None:
 
         assert bob.get(f"/api/tasks/{alice_task_id}/metrics").status_code == 404
         own_run = alice.post(f"/api/tasks/{alice_task_id}/run").json()
+        public_path = f"/api/public/tasks/{alice_task_id}"
+        task_path = f"/api/tasks/{alice_task_id}"
+        visibility = task_path + "/visibility"
+        assert anon.get(public_path).status_code == 404
+        assert anon.get(public_path + "/metrics").status_code == 404
+        assert anon.patch(visibility, json={"is_public": True}).status_code == 401
+        assert bob.patch(visibility, json={"is_public": True}).status_code == 404
+        assert alice.patch(visibility, json={"is_public": "false"}).status_code == 422
+        assert alice.patch(visibility, json={"is_public": True}).json()["is_public"]
+        assert alice.patch(task_path, json={"enabled": False}).json()["is_public"]
+        listing = anon.get("/api/public/tasks").json()
+        assert listing["total"] == 1 and listing["items"][0]["id"] == alice_task_id
+        response = anon.get(public_path)
+        assert response.headers["cache-control"] == "no-store"
+        assert set(response.json()) == {
+            "id",
+            "name",
+            "task_type",
+            "enabled",
+            "running",
+            "last_run_at",
+            "last_outcome",
+            "metrics",
+            "runs",
+        }
+        assert set(response.json()["runs"][0]) == {
+            "outcome",
+            "started_at",
+            "latency_ms",
+            "status_code",
+        }
+        assert not any(
+            word in response.text for word in ["example.com", "secret", "request", "owner_id"]
+        )
+        assert anon.get(public_path + "/metrics").json() == []
+        assert bob.get("/api/tasks?include_activity=true").json()["activity"] == {}
+        assert bob.get(task_path).status_code == 404
+        assert bob.put(task_path, json=_sample_task()).status_code == 404
+        assert bob.post(task_path + "/run").status_code == 404
+        assert bob.patch(task_path, json={"enabled": True}).status_code == 404
+        assert bob.patch(visibility, json={"is_public": False}).status_code == 404
+        assert anon.get("/api/runs/" + own_run["id"]).status_code == 401
+        assert alice.patch(visibility, json={"is_public": False}).status_code == 200
+        assert (
+            anon.get(public_path).status_code == 404
+            and anon.get(public_path + "/metrics").status_code == 404
+        )
+        assert anon.get("/api/public/tasks").json()["total"] == 0
+        alice.patch(task_path, json={"enabled": True}).raise_for_status()
         body = {"ids": [own_run["id"]], "confirmed": True}
         assert anon.post("/api/runs/delete", json=body).status_code == 401
         assert bob.post("/api/runs/delete", json=body).json() == {"deleted": 0}

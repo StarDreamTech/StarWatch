@@ -6,13 +6,13 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictBool
 
 from starwatch_core.constants import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
+from starwatch_core.errors import NotFoundError, UnauthorizedError
 from starwatch_core.redaction import redact_task
 from starwatch_core.schemas import (
     MetricSample,
-    Page,
     Run,
     ScheduleInput,
     Task,
@@ -21,6 +21,7 @@ from starwatch_core.schemas import (
     TaskPatch,
     User,
 )
+from starwatch_scheduler.activity import TaskPage
 from starwatch_scheduler.auth import owner_scope, require_user
 from starwatch_scheduler.config import SEARCH_MAX_LENGTH
 from starwatch_scheduler.executor import execute_task, run_manual
@@ -35,7 +36,7 @@ def _tasks(request: Request) -> TaskService:
     return service
 
 
-@router.get("", response_model=Page[Task])
+@router.get("", response_model=TaskPage)
 async def list_tasks(
     request: Request,
     user: Annotated[User | None, Depends(require_user)],
@@ -43,7 +44,8 @@ async def list_tasks(
     q: Annotated[str | None, Query(max_length=SEARCH_MAX_LENGTH)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> Page[Task]:
+    include_activity: bool = False,
+) -> TaskPage:
     """分页列出任务，可按类型和关键字过滤。"""
     items, total = await _tasks(request).list_tasks(
         task_type=task_type,
@@ -52,8 +54,12 @@ async def list_tasks(
         offset=offset,
         owner_id=owner_scope(request, user),
     )
-    return Page(
-        items=[redact_task(item) for item in items], total=total, limit=limit, offset=offset
+    return TaskPage(
+        activity=await request.app.state.repo.activity(items) if include_activity else None,
+        items=[redact_task(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -129,6 +135,30 @@ async def patch_task(
             task_id, body.enabled, owner_id=owner_scope(request, user)
         )
     )
+
+
+class Visibility(BaseModel):
+    """单独确认公开或取消公开。"""
+
+    model_config = ConfigDict(extra="forbid")
+    is_public: StrictBool
+
+
+@router.patch("/{task_id}/visibility", response_model=Task)
+async def set_visibility(
+    task_id: str,
+    body: Visibility,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> Task:
+    """只能由创建者授权发布。"""
+    owner = owner_scope(request, user)
+    if not owner:
+        raise UnauthorizedError("请登录后设置公开状态")
+    task = await request.app.state.repo.set_visibility(task_id, owner, body.is_public)
+    if not task:
+        raise NotFoundError("任务不存在")
+    return redact_task(task)
 
 
 @router.patch("/{task_id}/name", response_model=Task)

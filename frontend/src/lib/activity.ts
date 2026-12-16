@@ -1,4 +1,4 @@
-import type { Outcome, RunSummary, Task } from '@/types/api'
+import type { Outcome, RunPoint, Task } from '@/types/api'
 import type { Sample } from './metricSeries'
 
 export const historyLimit = 36
@@ -20,7 +20,7 @@ export function resultGroup(outcome: Outcome) {
   }
 }
 
-export function summarizeHistory(newestFirst: RunSummary[]) {
+export function summarizeHistory(newestFirst: RunPoint[]) {
   const counts = { normal: 0, changed: 0, problem: 0 }
   const latency: Sample[] = []
   const runs = [...newestFirst].reverse()
@@ -42,4 +42,9 @@ export function endpoint(url: string) {
   } catch {
     return '—'
   }
+}
+
+export function previewMetrics(task: Pick<Task, 'extract_rules'>) {
+  const metrics = metricNames(task).slice(0, 2)
+  return metrics.length ? metrics : ['']
 }

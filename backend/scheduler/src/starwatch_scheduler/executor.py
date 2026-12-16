@@ -142,7 +142,7 @@ def _build_run(
     finished: datetime,
 ) -> Run:
     """把判定和抓取详情收成运行记录。"""
-    # 只有明确成功的请求允许舍弃日志，异常和部分失败的压测留作复盘。
+    # 只有明确成功的请求允许舍弃原始响应正文，异常和部分失败的压测留作复盘。
     normal = (
         evaluation.outcome
         in {Outcome.BASELINE, Outcome.CHANGED, Outcome.UNCHANGED, Outcome.SUCCESS}
@@ -158,8 +158,9 @@ def _build_run(
         )
         and (envelope.status_code is None or envelope.status_code < 400)
     )
+    keep_body = not (normal and task.log_retention == "errors_only")
     return Run(
-        log_retained=not (normal and task.log_retention == "errors_only"),
+        body_retained=keep_body,
         expires_at=finished + timedelta(days=30)
         if normal and task.log_retention == "30d"
         else None,
@@ -178,8 +179,8 @@ def _build_run(
         status_code=envelope.status_code,
         final_url=envelope.final_url,
         headers=envelope.headers,
-        body=envelope.body,
-        body_truncated=envelope.body_truncated,
+        body=envelope.body if keep_body else "",
+        body_truncated=keep_body and envelope.body_truncated,
         extracted=envelope.extracted,
         metrics={
             rule.name: int(envelope.extracted[rule.name][0])

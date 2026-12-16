@@ -316,6 +316,7 @@ class Task(_StrictModel):
 
     id: str
     owner_id: str | None = None
+    is_public: bool = False
     name: str
     description: str
     enabled: bool
@@ -447,7 +448,7 @@ class Run(_StrictModel):
     error_message: str | None = None
     summary: str
     started_at: datetime
-    finished_at: datetime
+    finished_at: datetime | None
     latency_ms: float | None = None
     status_code: int | None = None
     final_url: str | None = None
@@ -457,6 +458,8 @@ class Run(_StrictModel):
     extracted: dict[str, list[str]] = Field(default_factory=dict)
     metrics: dict[str, int] = Field(default_factory=dict)
     log_retained: bool = True
+    body_retained: bool = True
+    recovered: bool = False
     expires_at: datetime | None = None
     previous: dict[str, list[str]] | None = None
     diff: DiffResult | None = None
@@ -469,6 +472,8 @@ class Run(_StrictModel):
 class RunSummary(_StrictModel):
     """运行列表使用的轻量投影。"""
 
+    body_retained: bool = True
+    recovered: bool = False
     expires_at: datetime | None = None
 
     id: str
@@ -480,7 +485,7 @@ class RunSummary(_StrictModel):
     error_type: str | None = None
     summary: str
     started_at: datetime
-    finished_at: datetime
+    finished_at: datetime | None
     latency_ms: float | None = None
     status_code: int | None = None
 
@@ -604,6 +609,8 @@ def summarize_run(run: Run) -> RunSummary:
     """从完整运行记录生成列表项。"""
     return RunSummary(
         expires_at=run.expires_at,
+        body_retained=run.body_retained,
+        recovered=run.recovered,
         id=run.id,
         owner_id=run.owner_id,
         task_id=run.task_id,

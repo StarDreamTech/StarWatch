@@ -186,10 +186,12 @@ watch(
         <p>{{ run.summary }}</p>
         <p class="hint">
           {{
-            run.expires_at
-              ? '日志到期时间 ' +
-                new Date(run.expires_at).toLocaleString('zh-CN', { timeZone: displayZone })
-              : '日志永久保留'
+            !run.body_retained
+              ? '原始响应正文未留存'
+              : run.expires_at
+                ? '仅原始正文将在以下时间到期 ' +
+                  new Date(run.expires_at).toLocaleString('zh-CN', { timeZone: displayZone })
+                : '原始响应正文永久保留'
           }}
         </p>
         <p v-if="run.error_message" class="banner banner-danger">{{ run.error_message }}</p>
@@ -216,7 +218,7 @@ watch(
           </div>
           <div>
             <dt>代理</dt>
-            <dd>{{ run.proxy_label || '直连' }}</dd>
+            <dd>{{ run.recovered ? '—' : run.proxy_label || '直连' }}</dd>
           </div>
           <div>
             <dt>最终地址</dt>
@@ -343,7 +345,10 @@ watch(
       <section class="card form-card">
         <h2>响应正文</h2>
         <p v-if="run.body_truncated" class="hint">正文已按存储上限截断。</p>
-        <pre class="pre">{{ run.body || '（空）' }}</pre>
+        <p v-if="!run.body_retained" class="hint">
+          本次未留存原始正文，运行记录和提取结果仍可查看。
+        </p>
+        <pre v-else class="pre">{{ run.body || '（空）' }}</pre>
       </section>
     </template>
   </ModulePageShell>

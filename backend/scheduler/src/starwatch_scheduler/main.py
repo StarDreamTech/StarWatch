@@ -18,6 +18,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
 from starwatch_core.bootstrap import load_entry_points, register_builtins
+from starwatch_core.cron import utcnow
 from starwatch_core.errors import StarWatchError
 from starwatch_core.ratelimit import RateLimiter
 from starwatch_core.schemas import Health
@@ -29,7 +30,7 @@ from starwatch_scheduler.memory_store import MemoryRepository
 from starwatch_scheduler.mongo_store import MongoRepository
 from starwatch_scheduler.notify_service import NotifyService
 from starwatch_scheduler.repository import TaskRepository
-from starwatch_scheduler.routers import admin, auth, debug, runs, system, tasks
+from starwatch_scheduler.routers import admin, auth, debug, public, runs, system, tasks
 from starwatch_scheduler.task_service import TaskService
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,16 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 content={"code": "rate_limited", "message": "请求过于频繁", "details": {}},
             )
         return await call_next(request)
+
+
+async def _prune_bodies(repo: TaskRepository) -> None:
+    """按正文到期时间清理，调度关闭的实例也不依赖有人浏览日志。"""
+    while True:
+        try:
+            await repo.expire_bodies(utcnow())
+        except Exception:
+            logger.exception("清理到期响应正文失败")
+        await asyncio.sleep(60)
 
 
 def create_app(
@@ -87,6 +98,7 @@ def create_app(
         await app.state.fetcher.open()
         stop = asyncio.Event()
         app.state.stop = stop
+        prune_task = asyncio.create_task(_prune_bodies(repository))
         loop_task: asyncio.Task[None] | None = None
         if settings.scheduler_enabled:
             loop_task = asyncio.create_task(
@@ -102,6 +114,9 @@ def create_app(
             yield
         finally:
             stop.set()
+            prune_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await prune_task
             if loop_task is not None:
                 loop_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -138,6 +153,7 @@ def create_app(
     app.include_router(admin.router, prefix="/api")
     app.include_router(system.router, prefix="/api")
     app.include_router(debug.router, prefix="/api")
+    app.include_router(public.router, prefix="/api")
     app.include_router(tasks.router, prefix="/api")
     app.include_router(runs.router, prefix="/api")
 

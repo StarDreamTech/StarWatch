@@ -10,10 +10,10 @@ import { api, withQuery } from '@/lib/client'
 import { OUTCOME_LABEL, taskDetailPath } from '@/lib/constants'
 import { formatDateTime, formatLatency } from '@/lib/format'
 import { metricSeries, type Sample } from '@/lib/metricSeries'
-import type { Page, RunSummary, Task } from '@/types/api'
+import type { Page, RunPoint, Task, TaskActivityData } from '@/types/api'
 
-const props = defineProps<{ task: Task }>()
-const runs = shallowRef<RunSummary[]>([])
+const props = defineProps<{ task: Task; data?: TaskActivityData; initialMetric?: string }>()
+const runs = shallowRef<RunPoint[]>([])
 const samples = shallowRef<Sample[]>([])
 const loading = ref(true)
 const logError = ref(false)
@@ -38,8 +38,9 @@ const chart = computed(() =>
 )
 
 watch(
-  () => props.task,
-  async (task, previous, cleanup) => {
+  () => [props.task, props.data] as const,
+  async ([task, data], before, cleanup) => {
+    const previous = before?.[0]
     const controller = new AbortController()
     const { signal } = controller
     cleanup(() => controller.abort())
@@ -49,13 +50,20 @@ watch(
       loading.value = true
       inspected.value = ''
       tapped.value = ''
-      metric.value = names.value[0] ?? ''
+      metric.value = props.initialMetric ?? names.value[0] ?? ''
     } else if (metric.value && !names.value.includes(metric.value)) {
       metric.value = names.value[0] ?? ''
     }
-    // Logs and integer samples have separate retention policies.
+    if (data) {
+      logError.value = sampleError.value = false
+      runs.value = data.runs
+      samples.value = data.samples
+      loading.value = false
+      return
+    }
+    // The overview and detail page can load a single task without the list.
     const [logs, values] = await Promise.allSettled([
-      api<Page<RunSummary>>(withQuery('/runs', { task_id: task.id, limit: historyLimit }), {
+      api<Page<RunPoint>>(withQuery('/runs', { task_id: task.id, limit: historyLimit }), {
         signal,
       }),
       names.value.length
@@ -74,10 +82,11 @@ watch(
   { immediate: true },
 )
 
-function runLabel(run: RunSummary) {
+function runLabel(run: RunPoint) {
   return [
     formatDateTime(run.started_at),
     OUTCOME_LABEL[run.outcome],
+    ...(run.status_code ? ['HTTP ' + run.status_code] : []),
     formatLatency(run.latency_ms),
   ].join(' · ')
 }
@@ -171,9 +180,6 @@ function previewTouch(event: MouseEvent, id: string) {
       </template>
       <p v-else class="hint">
         {{ task.last_run_at ? '暂无保留的运行记录。' : '首次运行后，保留的记录会显示在这里。' }}
-      </p>
-      <p v-if="task.log_retention === 'errors_only'" class="hint">
-        当前仅保存新的异常日志，记录条只展示已保留的日志。
       </p>
     </div>
     <section class="grid min-w-0 gap-2 border-t border-line pt-4">

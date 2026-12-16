@@ -11,7 +11,8 @@ from pymongo import AsyncMongoClient, ReturnDocument
 from pymongo.errors import OperationFailure
 
 from starwatch_core.constants import PROBLEM_OUTCOME_VALUES, STALE_LOCK_SECONDS
-from starwatch_core.cron import advance_next
+from starwatch_core.cron import advance_next, utcnow
+from starwatch_core.errors import NotFoundError
 from starwatch_core.schemas import (
     AdminUserSummary,
     MetricSample,
@@ -23,6 +24,7 @@ from starwatch_core.schemas import (
     Task,
     User,
 )
+from starwatch_scheduler.activity import ACTIVITY_LIMIT, Activity
 from starwatch_scheduler.config import MONGO_SELECTION_TIMEOUT_MS
 from starwatch_scheduler.documents import (
     dump_notification,
@@ -149,6 +151,7 @@ class MongoRepository:
         database = self._client[self._database_name]
         self._runs = database["runs"]
         self._notifications = database["notifications"]
+        await _remove_legacy_expiry(self._runs, "selected_run_expiry", "expires_at")
         await _remove_legacy_expiry(self._runs)
         await _remove_legacy_expiry(self._notifications)
         self._saved = database["saved_requests"]
@@ -169,10 +172,16 @@ class MongoRepository:
         await self._runs.create_index([("task_id", 1), ("started_at", -1)])
         await self._runs.create_index([("owner_id", 1), ("started_at", -1)])
         await self._runs.create_index("started_at")
-        # 仅主动选择 30 天的正常日志写入日期。历史记录与异常日志无过期时间。
+        # 普通索引，绝不能使用会删除整条运行记录的 TTL 索引。
         await self._runs.create_index(
-            "expires_at", name="selected_run_expiry", expireAfterSeconds=0
+            "expires_at",
+            name="body_expiry",
+            partialFilterExpression={"expires_at": {"$type": "date"}},
         )
+        await self._runs.create_index(
+            [("owner_id", 1), ("task_id", 1), ("started_at", -1), ("_id", -1)]
+        )
+        await self._tasks.create_index([("is_public", 1), ("created_at", -1), ("_id", -1)])
         await self._notifications.create_index([("owner_id", 1), ("read", 1), ("created_at", -1)])
         await self._notifications.create_index([("read", 1), ("created_at", -1)])
         await self._snapshots.create_index("task_id", unique=True)
@@ -281,8 +290,84 @@ class MongoRepository:
 
     async def save_task(self, task: Task) -> Task:
         """按 id 替换任务文档。"""
-        await self._tasks.replace_one({"_id": task.id}, dump_task(task), upsert=True)
-        return task
+        fields = dump_task(task)
+        # 可见性由独立操作写入，较早读出的配置不能重新公开已撤销的任务。
+        fields.pop("_id")
+        fields.pop("is_public")
+        updated = await self._tasks.find_one_and_update(
+            {"_id": task.id, "owner_id": task.owner_id},
+            {"$set": fields},
+            return_document=ReturnDocument.AFTER,
+        )
+        if not updated:
+            raise NotFoundError("任务不存在")
+        return load_task(updated)
+
+    async def set_visibility(self, task_id: str, owner_id: str, visible: bool) -> Task | None:
+        """仅对归属匹配的任务更新公开状态，不改配置和运行锁。"""
+        row = await self._tasks.find_one_and_update(
+            {"_id": task_id, "owner_id": owner_id},
+            {"$set": {"is_public": visible, "updated_at": utcnow()}},
+            return_document=ReturnDocument.AFTER,
+        )
+        return load_task(row) if row else None
+
+    async def public_tasks(self, limit: int, offset: int) -> tuple[list[Task], int]:
+        """公开目录只列出所有者已发布的任务。"""
+        query = {"is_public": True, "owner_id": {"$type": "string"}}
+        total = await self._tasks.count_documents(query)
+        rows = (
+            self._tasks.find(query)
+            .sort([("created_at", -1), ("_id", -1)])
+            .skip(offset)
+            .limit(limit)
+        )
+        return [load_task(row) async for row in rows], int(total)
+
+    async def activity(self, tasks: list[Task]) -> dict[str, Activity]:
+        """按当前页的任务关联最近记录；先按索引截取，再投影，不读取原始响应。"""
+        if not tasks:
+            return {}
+
+        def lookup(collection: str, alias: str, fields: dict[str, int]) -> dict[str, Any]:
+            return {
+                "$lookup": {
+                    "from": collection,
+                    "localField": "_id",
+                    "foreignField": "task_id",
+                    "let": {"owner": {"$ifNull": ["$owner_id", None]}},
+                    "pipeline": [
+                        {"$match": {"$expr": {"$eq": ["$owner_id", "$$owner"]}}},
+                        {"$sort": {"started_at": -1, "_id": -1}},
+                        {"$limit": ACTIVITY_LIMIT},
+                        {"$project": {"_id": 0, "started_at": 1, **fields}},
+                    ],
+                    "as": alias,
+                }
+            }
+
+        cursor = await self._tasks.aggregate(
+            [
+                {"$match": {"$or": [{"_id": t.id, "owner_id": t.owner_id} for t in tasks]}},
+                {"$project": {"owner_id": 1}},
+                lookup("runs", "runs", {"id": 1, "outcome": 1, "latency_ms": 1, "status_code": 1}),
+                lookup("metric_samples", "samples", {"metrics": 1}),
+            ]
+        )
+        return {
+            row["_id"]: Activity(runs=row["runs"], samples=row["samples"][::-1])
+            async for row in cursor
+        }
+
+    async def expire_bodies(self, now: datetime) -> None:
+        """保留提取、对比与请求元数据，清除到期的响应正文。"""
+        await self._runs.update_many(
+            {"expires_at": {"$type": "date", "$lte": now}},
+            {
+                "$unset": {"body": "", "expires_at": ""},
+                "$set": {"body_retained": False, "body_truncated": False},
+            },
+        )
 
     async def rename_task(
         self, task_id: str, name: str, updated_at: datetime, *, owner_id: str | None
@@ -424,8 +509,7 @@ class MongoRepository:
                 },
                 upsert=True,
             )
-        if run.log_retained:
-            await self._runs.insert_one(dump_run(run))
+        await self._runs.insert_one(dump_run(run))
         return run
 
     async def list_runs(
@@ -547,11 +631,12 @@ class MongoRepository:
         )
 
 
-async def _remove_legacy_expiry(collection: Any) -> None:
+async def _remove_legacy_expiry(
+    collection: Any, name: str = "created_at_ttl", field: str = "created_at"
+) -> None:
     """只移除星哨旧版创建的过期索引。已有索引在配置移除后仍会自动删除文档。"""
-    name = "created_at_ttl"
     index = (await collection.index_information()).get(name)
-    if not index or index["key"] != [("created_at", 1)] or "expireAfterSeconds" not in index:
+    if not index or index["key"] != [(field, 1)] or "expireAfterSeconds" not in index:
         return
     try:
         await collection.drop_index(name)

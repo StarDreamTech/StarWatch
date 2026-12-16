@@ -98,6 +98,7 @@ export const MODULES: NavModule[] = [
         to: '/pages/templates',
         icon: LayoutTemplate,
       },
+      { name: '公开监控', description: '浏览大家分享的任务', to: '/public', icon: Globe },
     ],
   },
   {

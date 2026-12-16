@@ -16,6 +16,7 @@ from starwatch_core.schemas import (
     Task,
     User,
 )
+from starwatch_scheduler.activity import Activity
 from starwatch_scheduler.saved_requests import Collection, SavedItem
 
 
@@ -47,6 +48,18 @@ class TaskRepository(Protocol):
         offset: int = 0,
     ) -> list[MetricSample]:
         """从最新样本向前分页，按时间升序返回指定范围内的数值。"""
+
+    async def expire_bodies(self, now: datetime) -> None:
+        """只清除到期的正常响应正文。"""
+
+    async def set_visibility(self, task_id: str, owner_id: str, visible: bool) -> Task | None:
+        """仅所有者可修改任务公开状态。"""
+
+    async def public_tasks(self, limit: int, offset: int) -> tuple[list[Task], int]:
+        """公开列表，路由必须转换成只读字段。"""
+
+    async def activity(self, tasks: list[Task]) -> dict[str, Activity]:
+        """按任务与所有者获取最近运行状态和整数样本。"""
 
     async def setup(self) -> None:
         """建立连接和索引。"""

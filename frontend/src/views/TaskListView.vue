@@ -27,6 +27,8 @@ import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
 import OutcomeBadge from '@/components/common/OutcomeBadge.vue'
 import TaskRename from '@/components/common/TaskRename.vue'
+import TaskPreview from '@/components/common/TaskPreview.vue'
+import TaskVisibility from '@/components/common/TaskVisibility.vue'
 import TaskActivity from '@/components/common/TaskActivity.vue'
 import { endpoint, metricNames } from '@/lib/activity'
 import { ApiError, api, withQuery } from '@/lib/client'
@@ -36,7 +38,7 @@ import { formatDateTime } from '@/lib/format'
 import { moduleById } from '@/lib/navigation'
 import { useCatalogStore } from '@/stores/catalog'
 import { useUiStore } from '@/stores/ui'
-import type { Page, Run, Task, TaskType } from '@/types/api'
+import type { Page, Run, Task, TaskType, TaskActivityData } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -49,7 +51,17 @@ const keyword = ref('')
 const loading = ref(true)
 const error = ref('')
 const busyId = ref('')
-const expandedId = ref('')
+const expanded = ref(new Map<string, string | undefined>())
+const activity = ref<Record<string, TaskActivityData>>({})
+function toggleActivity(id: string, metric?: string) {
+  if (expanded.value.has(id)) expanded.value.delete(id)
+  else expanded.value.set(id, metric)
+}
+function setVisibility(saved: Task) {
+  const row = tasks.value.find((t) => t.id === saved.id)
+  if (row) row.is_public = saved.is_public
+  void load()
+}
 let timer = 0
 let searchTimer = 0
 
@@ -73,9 +85,10 @@ async function load(): Promise<void> {
   const version = ++requestId
   error.value = ''
   try {
-    const result = await api<Page<Task>>(
+    const result = await api<Page<Task> & { activity?: Record<string, TaskActivityData> }>(
       withQuery('/tasks', {
         task_type: taskType.value,
+        include_activity: true,
         q: keyword.value.trim() || undefined,
         limit: PAGE_SIZE,
         offset: (page.value - 1) * PAGE_SIZE,
@@ -87,7 +100,7 @@ async function load(): Promise<void> {
       return load()
     }
     tasks.value = result.items
-    if (!tasks.value.some((task) => task.id === expandedId.value)) expandedId.value = ''
+    activity.value = result.activity ?? {}
     total.value = result.total
     await catalog.refresh()
   } catch (caught) {
@@ -102,7 +115,7 @@ watch(
   () => route.name,
   () => {
     page.value = 1
-    expandedId.value = ''
+    expanded.value.clear()
     keyword.value = ''
     loading.value = true
     void load()
@@ -118,7 +131,9 @@ watch(keyword, () => {
   }, 300)
 })
 
-timer = window.setInterval(() => void load(), LIST_POLL_MS)
+timer = window.setInterval(() => {
+  if (!document.hidden) void load()
+}, LIST_POLL_MS)
 onUnmounted(() => {
   window.clearInterval(timer)
   window.clearTimeout(searchTimer)
@@ -158,11 +173,6 @@ async function run(task: Task) {
   busyId.value = task.id
   try {
     const result = await api<Run>(`/tasks/${task.id}/run`, { method: 'POST' })
-    if (!result.log_retained) {
-      ui.flash(result.summary + ' · 正常运行，按设置未保存日志')
-      await load()
-      return
-    }
     ui.flash('运行已完成')
     await router.push(`/runs/${result.id}`)
   } catch (caught) {
@@ -270,7 +280,7 @@ async function remove(task: Task) {
         v-for="task in sorted"
         :key="task.id"
         class="task-card card"
-        :class="{ expanded: expandedId === task.id }"
+        :class="{ expanded: expanded.has(task.id) }"
       >
         <div class="task-main">
           <div class="identity">
@@ -325,6 +335,12 @@ async function remove(task: Task) {
             />
           </div>
         </div>
+        <TaskPreview
+          v-if="!expanded.has(task.id) && activity[task.id]"
+          :task="task"
+          :data="activity[task.id]"
+          @expand="toggleActivity(task.id, $event)"
+        />
         <footer>
           <div class="meta">
             <span>{{ task.requester.name }}</span
@@ -333,6 +349,7 @@ async function remove(task: Task) {
             <span v-if="task.last_run_at">上次 {{ formatDateTime(task.last_run_at) }}</span>
           </div>
           <div class="actions">
+            <TaskVisibility :task="task" @saved="setVisibility" />
             <VBtn
               v-if="metricNames(task).length"
               variant="text"
@@ -342,13 +359,13 @@ async function remove(task: Task) {
               ><ChartSpline :size="15" />趋势</VBtn
             >
             <VBtn
-              :variant="expandedId === task.id ? 'tonal' : 'text'"
+              :variant="expanded.has(task.id) ? 'tonal' : 'text'"
               size="small"
               class="expand"
               aria-label="运行动态"
               title="运行动态"
-              :aria-expanded="expandedId === task.id"
-              @click="expandedId = expandedId === task.id ? '' : task.id"
+              :aria-expanded="expanded.has(task.id)"
+              @click="toggleActivity(task.id)"
               ><Activity :size="15" /><span><span class="prefix">运行</span>动态</span
               ><ChevronDown :size="13" class="arrow"
             /></VBtn>
@@ -383,8 +400,12 @@ async function remove(task: Task) {
             </VBtn>
           </div>
         </footer>
-        <div v-if="expandedId === task.id" class="border-t border-line px-4 py-4 md:px-5">
-          <TaskActivity :task="task" />
+        <div v-if="expanded.has(task.id)" class="border-t border-line px-4 py-4 md:px-5">
+          <TaskActivity
+            :initial-metric="expanded.get(task.id)"
+            :task="task"
+            :data="activity[task.id]"
+          />
         </div>
       </article>
       <div v-if="total > PAGE_SIZE" class="pager">
@@ -452,7 +473,7 @@ footer,
   grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr) auto;
   align-items: center;
   gap: 20px;
-  padding: 15px 20px;
+  padding: 13px 20px 11px;
 }
 .identity,
 .timing {
@@ -547,7 +568,7 @@ footer {
 }
 .actions .v-btn {
   min-width: 0;
-  padding-inline: 10px;
+  padding-inline: 8px;
   height: 32px;
 }
 .actions .v-btn--variant-text:not(.v-btn--icon, .text-primary) {
@@ -597,8 +618,15 @@ footer {
     padding: 0 4px;
     height: 36px;
   }
+  .actions :deep(.share-task) {
+    min-width: 30px;
+    width: 30px;
+    height: 36px;
+    padding: 0;
+  }
+  .actions :deep(.share-text),
   .actions .arrow,
-  .actions a + .expand .prefix {
+  .actions .expand .prefix {
     display: none;
   }
   .meta {
@@ -608,11 +636,11 @@ footer {
     padding-left: 6px;
   }
 }
-@container (max-width:350px) {
-  .actions .v-btn:not(.v-btn--icon) {
+@container (max-width:400px) {
+  .actions .v-btn:not(.v-btn--icon, .share-task) {
     flex: 1;
   }
-  .actions .v-btn:not(.v-btn--icon) svg {
+  .actions .v-btn:not(.v-btn--icon, .share-task) svg {
     display: none;
   }
 }

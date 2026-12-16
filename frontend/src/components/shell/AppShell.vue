@@ -49,6 +49,7 @@ onUnmounted(() => {
     </div>
     <p class="hint">正在同步星哨轨道遥测…</p>
   </div>
+  <RouterView v-else-if="route.meta.publicView" :key="route.path" />
   <LandingView v-else-if="auth.needsLogin || route.meta.fullscreen" />
   <div v-else class="shell">
     <TopBar />

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endpoint, metricNames, resultGroup, summarizeHistory } from '../src/lib/activity.ts'
+import {
+  endpoint,
+  metricNames,
+  previewMetrics,
+  resultGroup,
+  summarizeHistory,
+} from '../src/lib/activity.ts'
 import { taskDetailPath, taskEditorPath } from '../src/lib/constants.ts'
 
 test('趋势按规则顺序展示整数，纯文本任务显示运行动态', () => {
@@ -12,6 +18,16 @@ test('趋势按规则顺序展示整数，纯文本任务显示运行动态', ()
   ]
   assert.deepEqual(metricNames({ extract_rules: rules }), ['粉丝', '关注'])
   assert.deepEqual(metricNames({ extract_rules: [text] }), [])
+})
+
+test('列表仅预览前两个整数，非数值任务改用耗时', () => {
+  const rules = [
+    { name: '标题', value_type: 'text' },
+    ...['访问', '关注', '回复'].map((name) => ({ name, value_type: 'integer' })),
+  ]
+  assert.deepEqual(previewMetrics({ extract_rules: rules }), ['访问', '关注'])
+  assert.deepEqual(previewMetrics({ extract_rules: rules.slice(0, 1) }), [''])
+  assert.deepEqual(previewMetrics({ extract_rules: [] }), [''])
 })
 
 test('任务详情、编辑配置和新建任务使用独立地址', () => {

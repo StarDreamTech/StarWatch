@@ -31,7 +31,13 @@ onMounted(() => {
 <template>
   <div class="sdt-top-shell">
     <header class="sdt-bar">
-      <nav ref="links" v-show="ready" class="sdt-links" data-sdt-managed aria-label="星梦产品矩阵"></nav>
+      <nav
+        v-show="ready"
+        ref="links"
+        class="sdt-links"
+        data-sdt-managed
+        aria-label="星梦产品矩阵"
+      ></nav>
       <nav v-if="!ready" class="sdt-links-fallback" aria-label="星梦产品矩阵">
         <a href="https://stardreamfly.com/">星梦启航</a>
         <a data-sdt="watch" aria-current="page" href="/">星哨监控</a>

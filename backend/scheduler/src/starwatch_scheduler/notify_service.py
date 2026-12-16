@@ -47,7 +47,7 @@ class NotifyService:
                 "run_id": run.id,
                 "task_type": task.task_type.value,
                 "outcome": evaluation.outcome.value,
-                "finished_at": run.finished_at.isoformat(),
+                "finished_at": run.finished_at.isoformat() if run.finished_at else None,
             },
         )
         delivery = await _deliver(task, event)

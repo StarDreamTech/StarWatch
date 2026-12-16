@@ -56,7 +56,7 @@ const columns = [
   { key: 'outcome', title: '结果', sortable: false, nowrap: true },
   { key: 'status_code', title: '状态码', sortable: false, nowrap: true },
   { key: 'latency_ms', title: '耗时', sortable: false, nowrap: true },
-  { key: 'expires_at', title: '保留期限', sortable: false, nowrap: true },
+  { key: 'expires_at', title: '响应正文', sortable: false, nowrap: true },
   { key: 'summary', title: '摘要', sortable: false },
 ]
 
@@ -260,15 +260,23 @@ async function deleteSelected() {
           <RouterLink :to="`/runs/${item.id}`">{{ item.task_name }}</RouterLink>
         </template>
         <template #[`item.task_type`]="{ item }">{{ TASK_TYPE_LABEL[item.task_type] }}</template>
-        <template #[`item.outcome`]="{ item }"><OutcomeBadge :outcome="item.outcome" /></template>
+        <template #[`item.outcome`]="{ item }"
+          ><OutcomeBadge :outcome="item.outcome" /><span
+            v-if="item.recovered"
+            class="ml-1 text-xs text-muted"
+            >补录</span
+          ></template
+        >
         <template #[`item.status_code`]="{ item }">{{ item.status_code ?? '—' }}</template>
         <template #[`item.latency_ms`]="{ item }">{{ formatLatency(item.latency_ms) }}</template>
         <template #[`item.expires_at`]="{ item }">
           {{
-            item.expires_at
-              ? new Date(item.expires_at).toLocaleDateString('zh-CN', { timeZone: displayZone }) +
-                ' 到期'
-              : '永久'
+            !item.body_retained
+              ? '未留存'
+              : item.expires_at
+                ? new Date(item.expires_at).toLocaleDateString('zh-CN', { timeZone: displayZone }) +
+                  ' 到期'
+                : '永久'
           }}
         </template>
       </VDataTable>

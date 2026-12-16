@@ -4,7 +4,7 @@ import { resultGroup } from '@/lib/activity'
 import { OUTCOME_LABEL } from '@/lib/constants'
 import type { Task } from '@/types/api'
 
-const props = defineProps<{ task: Task }>()
+const props = defineProps<{ task: Pick<Task, 'enabled' | 'running' | 'last_outcome'> }>()
 const status = computed(() => {
   const { running, enabled, last_outcome: outcome } = props.task
   if (running) return { kind: 'running', label: '运行中' }

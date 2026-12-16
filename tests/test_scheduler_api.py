@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from starwatch_core.schemas import FetchEnvelope, FetchRequest, Outcome, User
-from starwatch_scheduler.auth import require_admin
+from starwatch_scheduler.auth import require_admin, require_user
 from starwatch_scheduler.config import Settings
 from starwatch_scheduler.main import create_app
 from starwatch_scheduler.memory_store import MemoryRepository
@@ -188,7 +188,7 @@ def test_collect_on_create_stores_first_sample_and_preserves_interval() -> None:
         assert due - datetime.fromisoformat(task["created_at"]) == timedelta(days=1)
         assert finished["next_run_at"] == task["next_run_at"]
         assert [row["metrics"] for row in client.get(path + "/metrics").json()] == [{"粉丝": 123}]
-        assert client.get("/api/runs").json()["total"] == 0
+        assert client.get("/api/runs").json()["total"] == 1
         updated = client.put(path, json={**body, "name": "已修改"})
         assert updated.json()["next_run_at"] == task["next_run_at"]
         assert fetcher.calls == 1
@@ -500,7 +500,7 @@ def test_log_retention_changes_filter_confirm_delete_and_keep_metrics() -> None:
 
     fetcher = FakeFetcher()
     fetcher.envelopes = [
-        _envelope(Outcome.SUCCESS, {"count": [str(number)]}) for number in range(3)
+        _envelope(Outcome.SUCCESS, {"count": [str(number)]}, latency_ms=19.2) for number in range(3)
     ] + [
         _envelope(Outcome.BLOCKED),
         _envelope(Outcome.TIMEOUT),
@@ -536,8 +536,20 @@ def test_log_retention_changes_filter_confirm_delete_and_keep_metrics() -> None:
         client.put(path, json={**config, "log_retention": "errors_only"}).raise_for_status()
         assert client.put(path, json=config).json()["log_retention"] == "errors_only"
         discarded = client.post(path + "/run").json()
-        assert discarded["outcome"] == "changed" and not discarded["log_retained"]
-        assert client.get("/api/runs/" + discarded["id"]).status_code == 404
+        assert discarded["outcome"] == "changed" and discarded["log_retained"]
+        assert not discarded["body_retained"] and discarded["body"] == ""
+        detail = client.get("/api/runs/" + discarded["id"]).json()
+        assert detail["latency_ms"] == 19.2 and detail["status_code"] == 200
+        assert detail["extracted"] == {"count": ["2"]} and detail["body"] == ""
+        assert detail["diff"]["changed"] and detail["previous"] == {"count": ["1"]}
+        assert client.portal
+        assert client.get("/api/runs/" + timed["id"]).json()["body"] == "body"
+        client.portal.call(repo.expire_bodies, datetime.fromisoformat(timed["expires_at"]))
+        expired = client.get("/api/runs/" + timed["id"]).json()
+        assert not expired["body_retained"] and expired["body"] == ""
+        assert expired["status_code"] == 200 and expired["latency_ms"] == 19.2
+        assert expired["extracted"] == {"count": ["1"]} and expired["metrics"] == {"count": 1}
+        assert client.get("/api/runs/" + first["id"]).json()["body"] == "body"
         assert repo._snapshots[task["id"]].fields == {"count": ["2"]}
         for option in ("errors_only", "30d"):
             client.put(path, json={**config, "log_retention": option}).raise_for_status()
@@ -560,7 +572,7 @@ def test_log_retention_changes_filter_confirm_delete_and_keep_metrics() -> None:
             == 422
         )
         assert client.get("/api/runs/" + first["id"]).json()["expires_at"] is None
-        assert client.get("/api/runs").json()["total"] == 6
+        assert client.get("/api/runs").json()["total"] == 7
         delete = "/api/runs/delete"
         assert client.post(delete, json={"ids": [], "confirmed": True}).status_code == 422
         assert (
@@ -569,7 +581,7 @@ def test_log_retention_changes_filter_confirm_delete_and_keep_metrics() -> None:
         assert client.post(
             delete, json={"ids": [timed["id"], first["id"]], "confirmed": True}
         ).json() == {"deleted": 2}
-        assert client.get("/api/runs").json()["total"] == 4
+        assert client.get("/api/runs").json()["total"] == 5
         assert client.get("/api/runs/" + timed["id"]).status_code == 404
         assert [r["metrics"]["count"] for r in client.get(path + "/metrics").json()] == [0, 1, 2]
         notices = client.get("/api/notifications").json()["items"]
@@ -649,3 +661,76 @@ def test_daily_stats_follow_account_midnight() -> None:
             overview = client.get("/api/admin/overview", params=params)
             overview.raise_for_status()
             assert overview.json()["stats"]["runs_today"] == count
+
+
+def test_activity_is_bounded_per_task_and_independent_of_log_deletion() -> None:
+    """批量预览只展示本页，限制每项数量，删除记录不影响独立样本。"""
+    repo = MemoryRepository()
+    fetcher = FakeFetcher()
+    fetcher.envelopes = [
+        _envelope(Outcome.SUCCESS, {"count": [str(n)]}, latency_ms=n) for n in range(38)
+    ]
+    body = {
+        **_page_task(),
+        "target_type": "json",
+        "log_retention": "errors_only",
+        "extract_rules": [
+            {"name": "count", "kind": "jsonpath", "expression": "$.count", "value_type": "integer"}
+        ],
+    }
+    with TestClient(create_app(_settings(), repo=repo, fetcher=fetcher)) as client:
+        a = client.post("/api/tasks", json=body).json()["id"]
+        b = client.post("/api/tasks", json={**body, "name": "第二项"}).json()["id"]
+        for _ in range(37):
+            client.post(f"/api/tasks/{a}/run").raise_for_status()
+        last = client.post(f"/api/tasks/{b}/run").json()
+        assert "activity" not in client.get("/api/tasks").json()
+        path = "/api/tasks?include_activity=true"
+        activities = client.get(path).json()["activity"]
+        assert len(activities[a]["runs"]) == 36 and activities[a]["runs"][0]["latency_ms"] == 36
+        assert [x["metrics"]["count"] for x in activities[a]["samples"]] == list(range(1, 37))
+        assert len(activities[b]["runs"]) == 1
+        assert set(activities[b]["runs"][0]) == {
+            "id",
+            "outcome",
+            "started_at",
+            "status_code",
+            "latency_ms",
+        }
+        assert set(client.get(path + "&q=第二项").json()["activity"]) == {b}
+        client.post(
+            "/api/runs/delete", json={"confirmed": True, "ids": [last["id"]]}
+        ).raise_for_status()
+        after = client.get(path).json()["activity"][b]
+        assert not after["runs"] and after["samples"] == activities[b]["samples"]
+
+
+def test_public_metrics_follow_current_integer_rules() -> None:
+    """改为文本或移除的字段不再出现在公开曲线，私有样本保持不变。"""
+    fetcher = FakeFetcher()
+    fetcher.envelopes = [_envelope(Outcome.SUCCESS, {"keep": ["1"], "old": ["2"], "hidden": ["3"]})]
+    settings = _settings().model_copy(update={"auth_enabled": True})
+    app = create_app(settings, repo=MemoryRepository(), fetcher=fetcher)
+    now = datetime.now(UTC)
+    app.dependency_overrides[require_user] = lambda: User(
+        id="alice", issuer="test", sub="1", created_at=now, last_login_at=now
+    )
+    rules = [
+        {"name": k, "kind": "jsonpath", "expression": "$." + k, "value_type": "integer"}
+        for k in ("keep", "old", "hidden")
+    ]
+    body = {**_page_task(), "target_type": "json", "extract_rules": rules}
+    with TestClient(app) as client:
+        task_id = client.post("/api/tasks", json=body).json()["id"]
+        path = "/api/tasks/" + task_id
+        public = "/api/public/tasks/" + task_id
+        client.post(path + "/run").raise_for_status()
+        client.patch(path + "/visibility", json={"is_public": True}).raise_for_status()
+        samples = client.get(path + "/metrics").json()
+        assert samples[0]["metrics"] == {"keep": 1, "old": 2, "hidden": 3}
+        assert client.get(public + "/metrics").json() == samples
+        current = [rules[0], {**rules[1], "value_type": "text"}]
+        client.put(path, json={**body, "extract_rules": current}).raise_for_status()
+        assert client.get(public).json()["metrics"] == ["keep"]
+        assert client.get(public + "/metrics").json() == [{**samples[0], "metrics": {"keep": 1}}]
+        assert client.get(path + "/metrics").json() == samples

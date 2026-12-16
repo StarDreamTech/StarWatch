@@ -13,7 +13,11 @@ import type { Task } from '@/types/api'
 import TrendPlot from './TrendPlot.vue'
 import LoadingSkeleton from './LoadingSkeleton.vue'
 
-const props = defineProps<{ task: Task; names: string[] }>()
+const props = defineProps<{
+  task: Pick<Task, 'id' | 'enabled' | 'last_run_at' | 'last_outcome' | 'running'>
+  names: string[]
+  readonly?: boolean
+}>()
 const history = shallowRef<Sample[]>([])
 const samples = computed(() =>
   history.value.filter((row) =>
@@ -54,7 +58,10 @@ watch(
       const range = metricWindow(months)
       const pages: Sample[][] = []
       for (let offset = 0; ; offset += batch) {
-        const path = withQuery('/tasks/' + id + '/metrics', { ...range, limit: batch, offset })
+        const path = withQuery(
+          (props.readonly ? '/public/tasks/' : '/tasks/') + encodeURIComponent(id) + '/metrics',
+          { ...range, limit: batch, offset },
+        )
         const rows = await api<Sample[]>(path, { signal: controller.signal })
         if (controller.signal.aborted) return
         pages.push(rows)
@@ -138,6 +145,7 @@ const emptyTitle = computed(() => {
         >
       </div>
       <p v-if="task.running" class="text-sm text-muted">采集完成后会自动更新。</p>
+      <p v-else-if="readonly" class="text-sm text-muted">公开页面只展示已采集的数据。</p>
       <p v-else-if="waiting" class="text-sm text-muted">
         {{
           task.enabled

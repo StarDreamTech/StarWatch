@@ -19,8 +19,9 @@
 
 - 列表和趋势页的名称旁有铅笔按钮，使用 `components/common/TaskRename.vue` 选中原名。编辑页 `TaskFormView.vue` 在步骤上方显示名称，可按 Enter 或「保存名称」单独保存，Esc 撤销。模板试跑保留手填名称。`PATCH /api/tasks/{task_id}/name` 仅接受去除首尾空白后 1 至 80 字的名称，按任务与所有者原子更新名称及更新时间。既有日志保留运行时名称，未提交的请求、计划等草稿独立于该操作。 [2026-12-15 | Codex | GPT-6]
 - `frontend/src/router/index.ts` 为内容监控、接口探活和压力测试区分 `/:id` 详情、`/:id/edit` 编辑、`/new` 新建。列表「趋势」、总览「完整曲线」和运行详情「查看数值趋势」使用 `lib/constants.ts` 的 `taskDetailPath`。详情页 `TaskDetailView.vue` 以整数指标分图展示，明细折叠、每页 50 条，无整数时显示运行动态。编辑配置单独进入 `TaskFormView.vue`。 `[2026-12-15 | Codex | GPT-6]`
-- `frontend/src/views/OverviewView.vue` 支持按任务类型筛选，每页 6 项，窄屏用 Vuetify 选择器切换任务。打开日志或完整曲线后，浏览器返回时从当前历史条目恢复筛选、页码和任务。`TaskListView.vue` 同时只展开一个任务的「运行动态」。`components/common/TaskStatus.vue` 根据运行中、启停和最近结果展示当前状态。 `[2026-12-15 | Codex | GPT-6]`
-- `components/common/TaskActivity.vue` 和 `lib/activity.ts` 将最近保存的最多 36 条日志从旧到新排列，按正常、变化、异常分组，缺失耗时跳过。仅保留异常时，最后一条日志可能早于最后一次运行，不能据此推算在线率。整数趋势单独查最近 36 个样本，与完整曲线共用 `TrendPlot.vue`，展示窗口不影响存储。 `[2026-12-15 | Codex | GPT-6]`
+- `frontend/src/views/OverviewView.vue` 支持按任务类型筛选，每页 6 项，窄屏用 Vuetify 选择器切换任务。打开日志或完整曲线后，浏览器返回时从当前历史条目恢复筛选、页码和任务。`TaskListView.vue` 用任务 ID 分别管理展开状态和初始指标，多个「运行动态」可并排核对。`components/common/TaskStatus.vue` 根据运行中、启停和最近结果展示当前状态。 `[2026-12-16 | Codex | GPT-6]`
+- `TaskPreview.vue` 展示状态条和前两个整数小图，非整数任务展示耗时。列表请求用 `include_activity=true` 批量读取每个任务最近 36 条运行元数据和 36 个整数样本（`activity.py`、`mongo_store.py`），展开 `TaskActivity.vue` 直接复用，不额外请求。状态由旧到新，耗时缺失时跳过。 [2026-12-16 | Codex | GPT-6]
+- 任务默认私有。列表和详情的 `TaskVisibility.vue` 使用 `PATCH /api/tasks/{task_id}/visibility`，仅登录所有者可变更。配置保存不覆盖可见性。`PublicTasksView.vue` 提供匿名 `/public` 目录与 `/public/:id` 详情，`routers/public.py` 仅读取已公开任务，用独立模型返回名称、类型、状态、近期时间、结果、HTTP 状态码、耗时和当前整数指标。撤销后详情和曲线均返回 404，响应使用 no-store。 [2026-12-16 | Codex | GPT-6]
 
 ## 运行计划
 
@@ -32,7 +33,8 @@
 
 ## 日志留存与删除
 
-- `SchedulePanel.vue` 绑定任务 `log_retention`，默认 `forever`。`executor.py` 为 `30d` 的正常运行设置到期时间，`errors_only` 跳过正常运行日志写入。异常和部分失败的压测保留。曲线样本与最后一次成功对比快照独立写入。修改设置只影响新运行。 `[2026-12-15 | Codex | GPT-6]`
+- `SchedulePanel.vue` 绑定 `log_retention`，只控制原始响应正文。每次保留运行时间、结果、HTTP 码、耗时与提取结果。`executor.py` 默认 `forever`，`errors_only` 跳过正常正文，`30d` 只给正常正文设置 `expires_at`。异常和部分失败的压测保留正文。修改只影响后续运行。曲线和最近成功快照独立保留。 [2026-12-16 | Codex | GPT-6]
+- `mongo_store.py` 启动时移除旧版 `selected_run_expiry` TTL，创建非 TTL 部分索引 `body_expiry`。`main.py` 每分钟执行 `expire_bodies`，只清到期正文、到期字段与截断标记，设置 `body_retained=false`。旧版丢弃的状态码和耗时不可从整数样本推算。历史补录用 `recovered=true` 并留空未知值，不从样本全局重建日志，以免恢复用户已删除的记录。 [2026-12-16 | Codex | GPT-6]
 - `RunListView.vue` 使用 VDataTable 展示日志，支持任务名、结果和账号时区日期区间。VDateInput 的选择值由 Vuetify 的 `calendar.toISO` 保留日历日期，再交给 `dateBoundary` 计算账号时区内左闭右开的时间范围。日期边界按日历推进，夏令时切换日可为 23 或 25 小时。`POST /api/runs/delete` 要求非空 ID 列表和显式确认，数据库按所有者和 ID 删除。通知在读取时检查相应运行是否仍在。EgoLite 已验证筛选、取消和确认删除两条临时日志。 `[2026-12-15 | Codex | GPT-6]`
 
 ## 验证与边界

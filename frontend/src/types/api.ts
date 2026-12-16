@@ -84,6 +84,7 @@ export interface NotifySpec {
 }
 
 export interface Task {
+  is_public: boolean
   id: string
   name: string
   description: string
@@ -169,7 +170,22 @@ export interface LoadSummary {
   samples: LoadSample[]
 }
 
+export type RunPoint = Pick<
+  RunSummary,
+  'id' | 'started_at' | 'latency_ms' | 'status_code' | 'outcome'
+>
+export interface TaskActivityData {
+  runs: RunPoint[]
+  samples: { started_at: string; metrics: Record<string, number> }[]
+}
+export type PublicTask = Pick<
+  Task,
+  'id' | 'name' | 'task_type' | 'enabled' | 'running' | 'last_run_at' | 'last_outcome'
+> & { metrics: string[] }
+export type PublicDetail = PublicTask & { runs: Omit<RunPoint, 'id'>[] }
 export interface RunSummary {
+  body_retained: boolean
+  recovered: boolean
   expires_at: string | null
   id: string
   task_id: string
@@ -179,7 +195,7 @@ export interface RunSummary {
   error_type: string | null
   summary: string
   started_at: string
-  finished_at: string
+  finished_at: string | null
   latency_ms: number | null
   status_code: number | null
 }
