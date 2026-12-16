@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo
 
 from croniter import croniter
 
@@ -100,7 +101,11 @@ def next_occurrence(schedule: Schedule, after: datetime) -> datetime:
         if schedule.interval_seconds is None:
             raise ScheduleError("间隔调度缺少秒数")
         return moment + timedelta(seconds=schedule.interval_seconds)
-    zone = UTC if schedule.timezone == "UTC" else timezone(timedelta(hours=8))
+    zone: tzinfo = (
+        timezone(timedelta(hours=8))
+        if schedule.timezone == "UTC+08:00"
+        else ZoneInfo(schedule.timezone)
+    )
     try:
         iterator = croniter(schedule.expression, moment.astimezone(zone))
         upcoming = iterator.get_next(datetime)

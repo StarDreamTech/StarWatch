@@ -3,6 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Vite can emit Vuetify chunks before the app CSS. Reserve layer order before any stylesheet. -->
+    <style>
+      @layer properties, theme, base, vuetify-core, vuetify-components, vuetify-overrides, vuetify-utilities, vuetify-final, components, utilities;
+    </style>
     <meta
       name="description"
       content="星哨 StarWatch：星梦科技打造的字段级网页定时监控、接口探活断言、多指纹请求调试与短时压测平台。"
@@ -11,7 +15,7 @@
     <link rel="preconnect" href="https://api.stardreamfly.com" crossorigin />
     <link rel="preconnect" href="https://stardreamfly.com" crossorigin />
     <link rel="icon" href="/favicon.svg?v=20261214" type="image/svg+xml" />
-    <link rel="stylesheet" href="https://stardreamfly.com/css/auth.css?v=15" />
+    <link rel="stylesheet" href="https://stardreamfly.com/css/auth.css?v=16" />
     <link rel="stylesheet" href="https://stardreamfly.com/nav/sdt-nav.css?v=20261203" />
     <script>
       ;(function () {

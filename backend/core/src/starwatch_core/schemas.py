@@ -4,9 +4,18 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from starwatch_core.constants import (
     ASSERTION_MAX_COUNT,
@@ -104,7 +113,20 @@ class Health(_StrictModel):
     edition: Literal["community", "hosted"] = "community"
 
 
-ScheduleTimezone = Literal["UTC", "UTC+08:00"]
+def validate_timezone(name: str) -> str:
+    """接受浏览器 IANA 时区以及原有任务的 UTC+08:00 写法。"""
+    if name in {"UTC", "UTC+08:00"}:
+        return name
+    if "/" not in name or len(name) > 64:
+        raise ValueError("请选择有效的时区")
+    try:
+        ZoneInfo(name)
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise ValueError("请选择有效的时区") from exc
+    return name
+
+
+ScheduleTimezone = Annotated[str, AfterValidator(validate_timezone)]
 
 
 class ScheduleInput(_StrictModel):
@@ -243,10 +265,15 @@ class NotifySpec(_StrictModel):
 LogRetention = Literal["forever", "30d", "errors_only"]
 
 
+TaskName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX_LENGTH)
+]
+
+
 class TaskCreate(ScheduleInput):
     """创建任务的请求体。schedule 在服务层解析。"""
 
-    name: str = Field(min_length=1, max_length=NAME_MAX_LENGTH)
+    name: TaskName
     description: str = Field(default="", max_length=DESCRIPTION_MAX_LENGTH)
     enabled: bool = True
     task_type: TaskType
@@ -276,6 +303,12 @@ class TaskPatch(_StrictModel):
     """只切换启用状态。"""
 
     enabled: bool
+
+
+class TaskNamePatch(_StrictModel):
+    """只修改任务名称。"""
+
+    name: TaskName
 
 
 class Task(_StrictModel):

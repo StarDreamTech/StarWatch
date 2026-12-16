@@ -20,7 +20,10 @@
 - `uv run ruff check .`、`uv run ruff format --check .`、`uv run mypy`、`uv run pytest`（66 项全通过，含 OAuth PKCE、`sdt_session` 根域 SSO 免登、多用户隔离、管理后台、SSRF、凭据脱敏、非阻塞调度测试）。
 - 前端 `npm run lint`、`npm run typecheck`、`npm run build` 全通过。
 
-## 线上部署与星梦生态融合（2026-12-14）
+## 线上部署与星梦生态融合
+
+- 星哨线上版本 `20261215-a881f763bb9f` 从 `codex/account-timezone` 工作区快照构建，基线为 `bd56997`，后缀来自 `source.sha256` 清单的 SHA-256 前 12 位。发布目录 `/opt/starwatch-releases/20261215-a881f763bb9f/` 保留构建源文件、校验清单、原镜像标识、源码备份和 `rollback.sh`。回滚目标为上一版 `20261215-9b736e511012`，切换后按运维说明刷新公网静态入口并检查资源。 `[2026-12-15 | Codex | GPT-6]`
+- 本次仅更新 scheduler 和 frontend，保留旧版静态资源，MongoDB 和 fetcher 容器未重建。部署前后任务名称、启停状态、计划和下次运行时间摘要、样本和日志数量一致。匿名改名请求返回 401，公网健康检查及新旧入口脚本正常。EgoLite 已登录页面验证列表改名弹窗预选原名与取消、趋势页入口、编辑页顶部名称和保存按钮，未改动真实任务。 `[2026-12-15 | Codex | GPT-6]`
 
 - **计算与存储（100% 国内腾讯云上海 4H4G）**：全部 4 个容器（`mongo:9.0.4` 512M/0.25G WT、`fetcher` 512M、`scheduler` 512M、`frontend` 128M）均运行在国内腾讯云上海 `ap-shanghai-5`（`43.142.87.248:/opt/starwatch`），宿主机仅绑定 `127.0.0.1:5173`，海外 RackNerd **零**星哨容器与 **零**星哨 MongoDB 负载；构建走腾讯云内网 PyPI/npm 镜像（`Dockerfile.cn` + `docker-compose.override.yml`）。
 - **公网 HTTPS 入口**：因 `stardreamfly.com` 未做国内 ICP 备案（腾讯云上海直开 80/443 域名会被机房备案阻断），仅在海外 RackNerd（`198.84.126.197`）用 4 行无状态 Caddy `/etc/caddy/sites/40-watch.caddy` 终止 `*.stardreamfly.com` TLS，经受限端口转发密钥反向 SSH 隧道 `starwatch-tunnel.service`（`127.0.0.1:8086`）转发至上海 `127.0.0.1:5173`。

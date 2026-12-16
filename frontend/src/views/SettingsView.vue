@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { VBtn } from 'vuetify/components/VBtn'
+import { displayLabel } from '@/lib/timezone'
 import { Moon, Sparkles, Sun } from '@lucide/vue'
 import { onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
 import { ApiError, apiBase, fetchHealth } from '@/lib/client'
 import { moduleById } from '@/lib/navigation'
@@ -41,11 +42,11 @@ onMounted(async () => {
     <section class="card form-card">
       <h2>外观</h2>
       <p class="hint">主题保存在这台浏览器的本地存储里，键名是 starwatch.theme。</p>
-      <button class="btn-primary" type="button" @click="ui.toggleTheme()">
+      <VBtn color="primary" variant="flat" type="button" @click="ui.toggleTheme()">
         <Sun v-if="ui.theme === 'dark'" :size="16" />
         <Moon v-else :size="16" />
         {{ ui.theme === 'dark' ? '切换为浅色' : '切换为深色' }}
-      </button>
+      </VBtn>
     </section>
     <section class="card form-card">
       <h2>调度器</h2>
@@ -70,7 +71,9 @@ onMounted(async () => {
           </dd>
         </div>
       </dl>
-      <p class="hint">数据库、时区、跨域来源和限流都由环境变量配置，不在页面里保存密钥。</p>
+      <p class="hint">
+        显示时区为 {{ displayLabel }}。可在顶栏头像的「偏好设置」中修改。已有任务按原计划运行。
+      </p>
     </section>
     <section class="card form-card">
       <h2>关于</h2>
@@ -90,10 +93,10 @@ onMounted(async () => {
         }}
       </p>
       <div class="toolbar">
-        <RouterLink class="btn-ghost" to="/welcome">
+        <VBtn to="/welcome">
           <Sparkles :size="15" />
           查看星哨架构原理与定价介绍页
-        </RouterLink>
+        </VBtn>
       </div>
     </section>
   </ModulePageShell>

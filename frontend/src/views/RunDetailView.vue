@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { VBtn } from 'vuetify/components/VBtn'
 import AppSelect from '@/components/common/AppSelect.vue'
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
 import OutcomeBadge from '@/components/common/OutcomeBadge.vue'
 import SnapshotDiff from '@/components/common/SnapshotDiff.vue'
 import { ApiError, api, withQuery } from '@/lib/client'
-import { OUTCOME_LABEL, TASK_TYPE_LABEL, taskEditorPath } from '@/lib/constants'
+import { OUTCOME_LABEL, TASK_TYPE_LABEL, taskDetailPath } from '@/lib/constants'
+import { displayZone } from '@/lib/timezone'
 import { formatDateTime, formatLatency, formatNumber } from '@/lib/format'
 import { moduleById } from '@/lib/navigation'
 import type { DiffResult, Page, Run, RunSummary } from '@/types/api'
@@ -163,10 +165,14 @@ watch(
     :accent="current.accent"
   >
     <template #actions>
-      <RouterLink class="btn-ghost" to="/runs">返回列表</RouterLink>
-      <RouterLink v-if="run" class="btn-primary" :to="taskEditorPath(run.task_type, run.task_id)">{{
-        run.metrics && Object.keys(run.metrics).length ? '查看数值趋势' : '打开任务'
-      }}</RouterLink>
+      <VBtn to="/runs">返回列表</VBtn>
+      <VBtn
+        v-if="run"
+        color="primary"
+        variant="flat"
+        :to="taskDetailPath(run.task_type, run.task_id)"
+        >{{ run.metrics && Object.keys(run.metrics).length ? '查看数值趋势' : '打开任务' }}</VBtn
+      >
     </template>
     <p v-if="error" class="banner banner-danger" role="alert">{{ error }}</p>
     <LoadingSkeleton v-if="loading" />
@@ -181,7 +187,8 @@ watch(
         <p class="hint">
           {{
             run.expires_at
-              ? '日志到期时间 ' + new Date(run.expires_at).toLocaleString('zh-CN')
+              ? '日志到期时间 ' +
+                new Date(run.expires_at).toLocaleString('zh-CN', { timeZone: displayZone })
               : '日志永久保留'
           }}
         </p>
@@ -231,6 +238,7 @@ watch(
             >对比前版本
             <AppSelect
               v-model="beforeId"
+              aria-label="对比前版本"
               :disabled="comparisonLoading"
               :options="[{ value: '', label: '对比后版本的上次成功快照' }, ...versionOptions]"
               @change="clearComparison"
@@ -240,6 +248,7 @@ watch(
             >对比后版本
             <AppSelect
               v-model="afterId"
+              aria-label="对比后版本"
               :disabled="comparisonLoading"
               :options="versionOptions"
               @change="clearComparison"
@@ -247,8 +256,9 @@ watch(
           </label>
         </div>
         <div class="toolbar">
-          <button
-            class="btn-primary"
+          <VBtn
+            color="primary"
+            variant="flat"
             type="button"
             :disabled="
               comparisonLoading ||
@@ -257,16 +267,15 @@ watch(
             @click="compareVersions"
           >
             {{ comparisonLoading ? '对比中…' : '对比版本' }}
-          </button>
-          <button
+          </VBtn>
+          <VBtn
             v-if="versionsOffset < versionsTotal"
-            class="btn-ghost"
             type="button"
             :disabled="versionsLoading"
             @click="loadVersions"
           >
             {{ versionsLoading ? '加载中…' : '加载更早版本' }}
-          </button>
+          </VBtn>
         </div>
         <p v-if="comparisonError" class="banner banner-danger" role="alert">
           {{ comparisonError }}

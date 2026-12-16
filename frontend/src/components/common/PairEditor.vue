@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { VTextField } from 'vuetify/components/VTextField'
+import { VBtn } from 'vuetify/components/VBtn'
 import { Plus, Trash2 } from '@lucide/vue'
 import type { Pair } from '@/lib/taskDraft'
 
@@ -35,25 +37,32 @@ function remove(index: number) {
 <template>
   <div class="stack">
     <div v-for="(pair, index) in modelValue" :key="index" class="pair-row">
-      <input
-        :value="pair.key"
+      <VTextField
+        :model-value="pair.key"
         :placeholder="keyPlaceholder"
         :aria-label="keyPlaceholder"
-        @input="update(index, 'key', ($event.target as HTMLInputElement).value)"
+        @update:model-value="update(index, 'key', $event ?? '')"
       />
-      <input
-        :value="pair.value"
+      <VTextField
+        :model-value="pair.value"
         :placeholder="valuePlaceholder"
         :aria-label="valuePlaceholder"
-        @input="update(index, 'value', ($event.target as HTMLInputElement).value)"
+        @update:model-value="update(index, 'value', $event ?? '')"
       />
-      <button class="icon-btn" type="button" aria-label="删除一行" @click="remove(index)">
+      <VBtn
+        icon
+        variant="text"
+        size="small"
+        type="button"
+        aria-label="删除一行"
+        @click="remove(index)"
+      >
         <Trash2 :size="16" />
-      </button>
+      </VBtn>
     </div>
-    <button class="btn-ghost" type="button" @click="add">
+    <VBtn class="self-start" type="button" @click="add">
       <Plus :size="16" />
       {{ addLabel }}
-    </button>
+    </VBtn>
   </div>
 </template>

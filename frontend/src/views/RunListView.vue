@@ -1,15 +1,22 @@
 <script setup lang="ts">
+import { VCheckboxBtn } from 'vuetify/components/VCheckbox'
+import { VBtn } from 'vuetify/components/VBtn'
+import { useDate } from 'vuetify'
+import { VDateInput } from 'vuetify/components/VDateInput'
+import { VTextField } from 'vuetify/components/VTextField'
 import AppSelect from '@/components/common/AppSelect.vue'
 import { ScrollText } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import DataTable, { type TableColumn, type TableRow } from '@/components/common/DataTable.vue'
+import { VDataTable } from 'vuetify/components/VDataTable'
+import { VPagination } from 'vuetify/components/VPagination'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
 import OutcomeBadge from '@/components/common/OutcomeBadge.vue'
 import { ApiError, api, withQuery } from '@/lib/client'
 import { LIST_POLL_MS, OUTCOME_LABEL, PAGE_SIZE, TASK_TYPE_LABEL } from '@/lib/constants'
+import { dateBoundary, displayZone, displayLabel } from '@/lib/timezone'
 import { formatDateTime, formatLatency } from '@/lib/format'
 import { moduleById } from '@/lib/navigation'
 import { useUiStore } from '@/stores/ui'
@@ -20,19 +27,16 @@ const runs = ref<RunSummary[]>([])
 const ui = useUiStore()
 const catalog = useCatalogStore()
 const keyword = ref('')
-const dateFrom = ref('')
-const dateTo = ref('')
+// The picker returns a local calendar date. Keep the day intact until dateBoundary
+// resolves midnight in the account time zone, which can differ from the browser's.
+const calendar = useDate()
+const dateFrom = ref<Date | null>(null)
+const dateTo = ref<Date | null>(null)
+
 const selected = ref<string[]>([])
 const deleting = ref(false)
 let version = 0
 let debounce = 0
-
-function boundary(value: string, nextDay = false) {
-  if (!value) return undefined
-  const date = new Date(value + 'T00:00:00')
-  if (nextDay) date.setDate(date.getDate() + 1)
-  return date.toISOString()
-}
 
 const total = ref(0)
 const page = ref(1)
@@ -44,41 +48,25 @@ const route = useRoute()
 const taskId = computed(() => (typeof route.query.task_id === 'string' ? route.query.task_id : ''))
 let timer = 0
 
-const columns: TableColumn[] = [
-  { key: 'select', label: '选择' },
-  { key: 'time', label: '开始时间', sortable: true },
-  { key: 'name', label: '任务', sortable: true },
-  { key: 'type', label: '类型' },
-  { key: 'outcome', label: '结果' },
-  { key: 'status', label: '状态码' },
-  { key: 'latency', label: '耗时' },
-  { key: 'expires', label: '保留期限' },
-  { key: 'summary', label: '摘要' },
+const columns = [
+  { key: 'select', title: '选择', sortable: false },
+  { key: 'started_at', title: '开始时间', nowrap: true },
+  { key: 'task_name', title: '任务' },
+  { key: 'task_type', title: '类型', sortable: false, nowrap: true },
+  { key: 'outcome', title: '结果', sortable: false, nowrap: true },
+  { key: 'status_code', title: '状态码', sortable: false, nowrap: true },
+  { key: 'latency_ms', title: '耗时', sortable: false, nowrap: true },
+  { key: 'expires_at', title: '保留期限', sortable: false, nowrap: true },
+  { key: 'summary', title: '摘要', sortable: false },
 ]
-
-const rows = computed<TableRow[]>(() =>
-  runs.value.map((run) => ({
-    id: run.id,
-    cells: {
-      select: '',
-      expires: run.expires_at
-        ? new Date(run.expires_at).toLocaleDateString('zh-CN') + ' 到期'
-        : '永久',
-      time: formatDateTime(run.started_at),
-      name: run.task_name,
-      type: TASK_TYPE_LABEL[run.task_type],
-      outcome: '',
-      status: run.status_code === null ? '—' : String(run.status_code),
-      latency: formatLatency(run.latency_ms),
-      summary: run.summary,
-    },
-  })),
-)
 
 async function load() {
   const currentVersion = ++version
   error.value = ''
-  if (dateFrom.value && dateTo.value && dateTo.value < dateFrom.value) {
+  const start =
+    dateFrom.value && calendar.isValid(dateFrom.value) ? calendar.toISO(dateFrom.value) : ''
+  const end = dateTo.value && calendar.isValid(dateTo.value) ? calendar.toISO(dateTo.value) : ''
+  if (start && end && end < start) {
     error.value = '结束日期不能早于开始日期'
     loading.value = false
     runs.value = []
@@ -90,8 +78,8 @@ async function load() {
       withQuery('/runs', {
         task_id: taskId.value || undefined,
         q: keyword.value.trim() || undefined,
-        since: boundary(dateFrom.value),
-        until: boundary(dateTo.value, true),
+        since: dateBoundary(start),
+        until: dateBoundary(end, true),
         outcome: outcome.value || undefined,
         limit: PAGE_SIZE,
         offset: (page.value - 1) * PAGE_SIZE,
@@ -120,7 +108,7 @@ function goToPage(next: number) {
   void load()
 }
 
-watch([outcome, taskId, keyword, dateFrom, dateTo], () => {
+watch([outcome, taskId, keyword, dateFrom, dateTo, displayZone], () => {
   version++
   selected.value = []
   loading.value = true
@@ -140,7 +128,8 @@ onUnmounted(() => {
 })
 
 function reset() {
-  keyword.value = dateFrom.value = dateTo.value = outcome.value = ''
+  dateFrom.value = dateTo.value = null
+  keyword.value = outcome.value = ''
 }
 
 async function deleteSelected() {
@@ -176,10 +165,6 @@ async function deleteSelected() {
     deleting.value = false
   }
 }
-
-function runById(id: string): RunSummary | undefined {
-  return runs.value.find((item) => item.id === id)
-}
 </script>
 
 <template>
@@ -189,48 +174,59 @@ function runById(id: string): RunSummary | undefined {
     :icon="current.icon"
     :accent="current.accent"
   >
-    <div class="filters">
+    <p class="hint">运行时间和日期筛选均使用 {{ displayLabel }}</p>
+    <div
+      class="grid min-w-0 grid-cols-2 items-end gap-3 min-[1100px]:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
+    >
       <label class="field"
-        >任务名称<input v-model="keyword" maxlength="100" type="search" placeholder="搜索任务名称"
+        >任务名称<VTextField
+          v-model="keyword"
+          maxlength="100"
+          type="search"
+          placeholder="搜索任务名称"
       /></label>
       <label class="field">
         结果
         <AppSelect
           v-model="outcome"
+          aria-label="运行结果"
           :options="[
             { value: '', label: '全部' },
             ...Object.entries(OUTCOME_LABEL).map(([value, label]) => ({ value, label })),
           ]"
         />
       </label>
-      <label class="field"
-        >开始日期<input v-model="dateFrom" type="date" :max="dateTo || undefined"
-      /></label>
-      <label class="field"
-        >结束日期<input v-model="dateTo" type="date" :min="dateFrom || undefined"
-      /></label>
-      <button type="button" class="btn-ghost" @click="reset">重置</button>
-      <RouterLink v-if="taskId" to="/runs" class="btn-ghost">查看所有任务</RouterLink>
+      <div class="field">
+        开始日期
+        <VDateInput v-model="dateFrom" aria-label="开始日期" :max="dateTo ?? undefined" />
+      </div>
+      <div class="field">
+        结束日期
+        <VDateInput v-model="dateTo" aria-label="结束日期" :min="dateFrom ?? undefined" />
+      </div>
+      <div class="col-span-2 flex flex-wrap gap-2 min-[1100px]:col-span-1">
+        <VBtn type="button" @click="reset">重置</VBtn>
+        <VBtn v-if="taskId" to="/runs">查看所有任务</VBtn>
+      </div>
     </div>
     <div v-if="runs.length && !loading" class="toolbar">
-      <label class="check"
-        ><input
-          type="checkbox"
-          :checked="selected.length === runs.length"
-          :indeterminate="selected.length > 0 && selected.length < runs.length"
-          :disabled="deleting"
-          @change="selected = selected.length === runs.length ? [] : runs.map((r) => r.id)"
-        />全选本页</label
-      >
+      <VCheckboxBtn
+        label="全选本页"
+        :model-value="selected.length === runs.length"
+        :indeterminate="selected.length > 0 && selected.length < runs.length"
+        :disabled="deleting"
+        @update:model-value="selected = $event ? runs.map((r) => r.id) : []"
+      />
       <span class="hint">共 {{ total }} 条 · 已选 {{ selected.length }} 条</span>
-      <button
+      <VBtn
         type="button"
-        :class="selected.length ? 'btn-danger' : 'btn-ghost'"
+        variant="flat"
+        color="error"
         :disabled="!selected.length || deleting"
         @click="deleteSelected"
       >
         {{ deleting ? '删除中…' : '删除所选' }}
-      </button>
+      </VBtn>
     </div>
     <p v-if="error" class="banner banner-danger" role="alert">{{ error }}</p>
     <LoadingSkeleton v-if="loading" />
@@ -241,53 +237,64 @@ function runById(id: string): RunSummary | undefined {
       :icon="ScrollText"
       accent="orange"
     />
-    <DataTable
-      v-else
-      :columns="columns"
-      :rows="rows"
-      :page="page"
-      :page-size="PAGE_SIZE"
-      :total="total"
-      @page="goToPage"
-    >
-      <template #cell="{ row, column }">
-        <input
-          v-if="column.key === 'select'"
-          v-model="selected"
-          type="checkbox"
-          :value="row.id"
-          :disabled="deleting"
-          :aria-label="'选择日志 ' + row.cells.name + ' ' + row.cells.time"
-        />
-        <RouterLink v-else-if="column.key === 'name'" :to="`/runs/${row.id}`">{{
-          row.cells.name
-        }}</RouterLink>
-        <OutcomeBadge
-          v-else-if="column.key === 'outcome'"
-          :outcome="runById(row.id)?.outcome ?? null"
-        />
-        <span v-else>{{ row.cells[column.key] }}</span>
-      </template>
-    </DataTable>
+    <section v-else class="card overflow-hidden">
+      <VDataTable
+        :headers="columns"
+        :items="runs"
+        :items-per-page="-1"
+        :mobile-breakpoint="960"
+        hide-default-footer
+        density="compact"
+        class="run-table wrap-anywhere"
+      >
+        <template #[`item.select`]="{ item }">
+          <VCheckboxBtn
+            v-model="selected"
+            :value="item.id"
+            :disabled="deleting"
+            :aria-label="'选择日志 ' + item.task_name + ' ' + formatDateTime(item.started_at)"
+          />
+        </template>
+        <template #[`item.started_at`]="{ item }">{{ formatDateTime(item.started_at) }}</template>
+        <template #[`item.task_name`]="{ item }">
+          <RouterLink :to="`/runs/${item.id}`">{{ item.task_name }}</RouterLink>
+        </template>
+        <template #[`item.task_type`]="{ item }">{{ TASK_TYPE_LABEL[item.task_type] }}</template>
+        <template #[`item.outcome`]="{ item }"><OutcomeBadge :outcome="item.outcome" /></template>
+        <template #[`item.status_code`]="{ item }">{{ item.status_code ?? '—' }}</template>
+        <template #[`item.latency_ms`]="{ item }">{{ formatLatency(item.latency_ms) }}</template>
+        <template #[`item.expires_at`]="{ item }">
+          {{
+            item.expires_at
+              ? new Date(item.expires_at).toLocaleDateString('zh-CN', { timeZone: displayZone }) +
+                ' 到期'
+              : '永久'
+          }}
+        </template>
+      </VDataTable>
+      <VPagination
+        v-if="total > PAGE_SIZE"
+        :model-value="page"
+        :length="Math.ceil(total / PAGE_SIZE)"
+        :total-visible="5"
+        density="comfortable"
+        class="my-2"
+        @update:model-value="goToPage"
+      />
+    </section>
   </ModulePageShell>
 </template>
-
 <style scoped>
-.filters {
-  display: flex;
-  align-items: end;
-  gap: 12px;
-  flex-wrap: wrap;
+.run-table :deep(.v-data-table__tr--mobile td) {
+  grid-template-columns: 84px minmax(0, 1fr);
 }
-.filters .field {
-  min-width: 130px;
-  max-width: 100%;
-  flex: 1;
+.run-table :deep(.v-data-table__td-title) {
+  color: var(--sw-muted);
 }
-input[type='checkbox'] {
-  accent-color: var(--sw-cyan);
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
+.run-table :deep(.v-data-table__td-value .v-checkbox-btn) {
+  justify-content: flex-end;
+}
+.run-table :deep(.v-data-table__td-value) {
+  white-space: normal;
 }
 </style>

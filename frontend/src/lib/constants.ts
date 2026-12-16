@@ -24,14 +24,14 @@ export const OUTCOME_LABEL = {
 } as const
 
 export const OUTCOME_TONE = {
-  baseline: 'blue',
-  changed: 'cyan',
-  unchanged: 'muted',
+  baseline: 'emerald',
+  changed: 'blue',
+  unchanged: 'emerald',
   success: 'emerald',
   failure: 'rose',
-  blocked: 'amber',
-  empty: 'orange',
-  timeout: 'violet',
+  blocked: 'rose',
+  empty: 'rose',
+  timeout: 'rose',
 } as const
 
 export const DIFF_LABEL = {
@@ -107,7 +107,10 @@ export function taskListPath(taskType: keyof typeof TASK_TYPE_LABEL): string {
   return '/load'
 }
 
+export function taskDetailPath(taskType: keyof typeof TASK_TYPE_LABEL, id: string): string {
+  return `${taskListPath(taskType)}/${encodeURIComponent(id)}`
+}
+
 export function taskEditorPath(taskType: keyof typeof TASK_TYPE_LABEL, id?: string): string {
-  const base = taskListPath(taskType)
-  return id ? `${base}/${id}` : `${base}/new`
+  return id ? `${taskDetailPath(taskType, id)}/edit` : `${taskListPath(taskType)}/new`
 }

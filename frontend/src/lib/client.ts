@@ -1,4 +1,4 @@
-import type { ErrorBody, Health } from '@/types/api'
+import type { ErrorBody, Health, Task } from '@/types/api'
 
 const API_PREFIX = '/api'
 
@@ -49,6 +49,13 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(response.status, body?.code ?? 'http_error', body?.message ?? '请求失败')
   }
   return payload as T
+}
+
+export function renameTask(id: string, name: string) {
+  return api<Task>('/tasks/' + encodeURIComponent(id) + '/name', {
+    method: 'PATCH',
+    body: JSON.stringify({ name: name.trim() }),
+  })
 }
 
 export function withQuery(

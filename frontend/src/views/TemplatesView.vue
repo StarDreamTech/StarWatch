@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { VBtn } from 'vuetify/components/VBtn'
 import { ArrowRight, LayoutTemplate, Plus, ChartSpline, TvMinimalPlay, Clock3 } from '@lucide/vue'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
 import SavedRequests from '@/components/common/SavedRequests.vue'
+import { displayLabel } from '@/lib/timezone'
 import { bilibili } from '@/lib/monitor'
 </script>
 <template>
@@ -12,9 +14,7 @@ import { bilibili } from '@/lib/monitor'
     accent="blue"
   >
     <template #actions
-      ><RouterLink class="btn-ghost" to="/pages/new"
-        ><Plus :size="15" />从头创建监控</RouterLink
-      ></template
+      ><VBtn to="/pages/new"><Plus :size="15" />从头创建监控</VBtn></template
     >
     <h2>内置模板</h2>
     <article class="card featured">
@@ -26,12 +26,12 @@ import { bilibili } from '@/lib/monitor'
           <span v-for="rule in bilibili.rules" :key="rule.name"
             ><ChartSpline :size="14" />{{ rule.name }}</span
           >
-          <span><Clock3 :size="14" />默认每天 09:00</span>
+          <span><Clock3 :size="14" />每天 09:00 · {{ displayLabel }}</span>
         </div>
       </div>
-      <RouterLink to="/pages/new?template=bilibili" class="btn-primary"
+      <VBtn class="max-sm:w-full" to="/pages/new?template=bilibili" color="primary" variant="flat"
         >使用模板<ArrowRight :size="15"
-      /></RouterLink>
+      /></VBtn>
     </article>
     <h2>我的模板</h2>
     <SavedRequests collection="templates" />
@@ -95,9 +95,6 @@ h3 {
   .featured {
     padding: 18px;
     gap: 12px;
-  }
-  .featured .btn-primary {
-    width: 100%;
   }
 }
 </style>

@@ -1,0 +1,148 @@
+/* Shared form density and focus treatment for the monitoring workspace. */
+@layer components {
+  .v-application {
+    font-family: var(--font-sans);
+    color: var(--sw-ink);
+  }
+  .v-application .v-btn,
+  .v-dialog .v-btn {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  .v-application__wrap:has(> .shell) {
+    height: 100dvh;
+  }
+  .v-btn.rounded-lg:not(.v-tab, .v-btn--icon),
+  .v-field.rounded-lg {
+    border-radius: 9px;
+  }
+  .v-field.rounded-pill {
+    border-radius: 999px;
+  }
+  @media (forced-colors: none) {
+    .v-switch--inset {
+      --v-switch-inset-thumb-off-scale: 1;
+    }
+    .v-switch--inset .v-switch__track {
+      opacity: 1;
+    }
+    .v-switch--inset
+      .v-selection-control:not(.v-selection-control--dirty, .v-selection-control--error)
+      .v-switch__track {
+      background: var(--sw-faint);
+    }
+    .v-switch--inset .v-switch__thumb {
+      background-color: white;
+      box-shadow: 0 1px 3px rgb(15 23 42 / 15%);
+    }
+    .v-switch--inset .v-selection-control--dirty .v-switch__thumb {
+      background-color: rgb(var(--v-theme-on-primary));
+    }
+    .v-switch--inset .v-selection-control--focus-visible .v-switch__track {
+      outline: 2px solid var(--sw-accent-text);
+      outline-offset: 3px;
+    }
+  }
+  .v-btn__content {
+    gap: 6px;
+  }
+  .v-btn--variant-outlined {
+    color: var(--sw-ink);
+    border-color: var(--sw-border-strong);
+    background-color: var(--sw-panel);
+  }
+  .v-btn--variant-outlined:hover {
+    border-color: rgb(var(--v-theme-primary));
+    color: rgb(var(--v-theme-primary));
+  }
+  .v-btn--variant-flat.bg-primary {
+    box-shadow: 0 2px 5px rgb(3 105 161 / 16%);
+  }
+  .v-input,
+  .v-field,
+  .v-field__input {
+    min-width: 0;
+  }
+  .v-input {
+    font-size: 14px;
+  }
+  .v-field {
+    background: var(--sw-panel);
+    color: var(--sw-ink);
+    font-size: 14px;
+    --v-field-padding-start: 12px;
+    --v-field-padding-end: 12px;
+  }
+  .v-field input::placeholder,
+  .v-field textarea::placeholder {
+    color: var(--sw-faint);
+    opacity: 1;
+  }
+  .v-field--variant-outlined:not(.v-field--focused, .v-field--error) .v-field__outline {
+    color: var(--sw-border-strong);
+    --v-field-border-opacity: 1;
+  }
+  .v-field--variant-outlined.v-field--focused {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sw-cyan) 13%, transparent);
+  }
+  .v-field--focused .v-field__outline {
+    --v-field-border-width: 1.5px;
+  }
+  .v-input.mono .v-field,
+  .debug-import .v-field {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+  }
+  .v-selection-control {
+    flex: 0 1 auto;
+  }
+  .v-selection-control .v-label {
+    font-size: 13px;
+    opacity: 1;
+    color: var(--sw-muted);
+    margin-inline-start: 4px;
+    cursor: pointer;
+  }
+  .v-switch {
+    flex: none;
+  }
+  .sw-select .v-field__append-inner .v-icon {
+    font-size: 18px;
+  }
+  .sw-select .v-select__selection {
+    max-width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    font-size: 13px;
+  }
+  .sw-select .v-select__selection-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .sw-options.v-overlay__content {
+    border: 1px solid var(--sw-border);
+    border-radius: 12px;
+    box-shadow: 0 10px 32px rgb(2 12 30 / 16%);
+  }
+  .sw-options .v-list {
+    padding: 5px;
+    color: var(--sw-ink);
+  }
+  .sw-options .v-list-item {
+    border-radius: 7px;
+    padding-inline: 12px;
+    min-height: 36px;
+  }
+  .sw-options .v-list-item-title {
+    font-size: 13px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+  }
+  .sw-options .v-list-item--active {
+    font-weight: 600;
+  }
+}

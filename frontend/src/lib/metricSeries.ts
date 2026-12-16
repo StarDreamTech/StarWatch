@@ -1,3 +1,6 @@
+import { computed } from 'vue'
+import { fromDate, toCalendarDate } from '@internationalized/date'
+import { displayZone } from './timezone'
 export interface Sample {
   started_at: string
   metrics: Record<string, number>
@@ -7,24 +10,26 @@ export interface Sample {
 export function metricWindow(months: number, now = new Date()) {
   const until = now.toISOString()
   if (!months) return { until, since: undefined }
-  const start = new Date(now.getFullYear(), now.getMonth() - months, 1)
-  const last = new Date(start.getFullYear(), start.getMonth() + 1, 0)
-  start.setDate(Math.min(now.getDate(), last.getDate()))
-  return { since: start.toISOString(), until }
+  const start = toCalendarDate(fromDate(now, displayZone.value)).subtract({ months })
+  return { since: start.toDate(displayZone.value).toISOString(), until }
 }
 
-const formatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-})
+const formatter = computed(
+  () =>
+    new Intl.DateTimeFormat('zh-CN', {
+      timeZone: displayZone.value,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }),
+)
 
 export function metricDate(time: number) {
-  return formatter.format(time)
+  return formatter.value.format(time)
 }
 
 export function metricSeries(samples: Sample[], name: string) {

@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { VTextarea } from 'vuetify/components/VTextarea'
+import { VTextField } from 'vuetify/components/VTextField'
+import { VTab, VTabs } from 'vuetify/components/VTabs'
+import { VBtn } from 'vuetify/components/VBtn'
+import { VCheckboxBtn } from 'vuetify/components/VCheckbox'
 import AppSelect from '@/components/common/AppSelect.vue'
 import {
   BrushCleaning,
@@ -51,7 +56,7 @@ const bodyMode = ref('none')
 const body = ref('')
 const form = ref<Pair[]>([])
 const importedForm = ref<string>()
-const timeout = ref(15)
+const timeout = ref('15')
 const follow = ref(true)
 const verify = ref(true)
 const selected = ref<Library[]>(['requests'])
@@ -126,6 +131,9 @@ function record(rows: Pair[], title: string) {
 }
 
 function specification(): RequestSpec {
+  const seconds = Number(timeout.value)
+  if (!Number.isFinite(seconds) || seconds < 0.1 || seconds > 30)
+    throw new Error('超时时间应在 0.1 到 30 秒之间')
   const address = new URL(withParams(url.value, query.value, original.value))
   if (!['http:', 'https:'].includes(address.protocol)) throw new Error('只支持 HTTP(S) URL')
   const requestHeaders = record(headers.value, '请求头')
@@ -149,7 +157,7 @@ function specification(): RequestSpec {
     raw_body: raw,
     json_body: null,
     form_body: null,
-    timeout_seconds: timeout.value,
+    timeout_seconds: seconds,
     follow_redirects: follow.value,
     verify_tls: verify.value,
   }
@@ -180,7 +188,7 @@ function applyRequest(spec: RequestSpec) {
   method.value = spec.method
   headers.value = pairs(spec.headers)
   cookies.value = pairs(spec.cookies)
-  timeout.value = Math.min(spec.timeout_seconds, 30)
+  timeout.value = String(Math.min(spec.timeout_seconds, 30))
   follow.value = spec.follow_redirects
   verify.value = spec.verify_tls
   const data = requestBodyFields(spec)
@@ -282,19 +290,18 @@ async function saveMonitor() {
     accent="cyan"
   >
     <template #actions>
-      <button class="btn-ghost" :disabled="running" @click="showHistory = !showHistory">
+      <VBtn :disabled="running" @click="showHistory = !showHistory">
         <History :size="15" />请求历史
-      </button>
-      <RouterLink to="/pages/templates" class="btn-ghost"
-        ><LayoutTemplate :size="15" />监控模板</RouterLink
-      >
-      <button
-        :class="result ? 'btn-primary' : 'btn-ghost'"
+      </VBtn>
+      <VBtn to="/pages/templates"><LayoutTemplate :size="15" />监控模板</VBtn>
+      <VBtn
+        :variant="result ? 'flat' : 'outlined'"
+        color="primary"
         :disabled="!url || running"
         @click="saveMonitor"
       >
         <Save :size="14" />转为监控
-      </button></template
+      </VBtn></template
     >
     <div v-if="error" class="banner banner-danger" role="alert">{{ error }}</div>
     <SavedRequests
@@ -306,43 +313,60 @@ async function saveMonitor() {
     <section class="card debug-import">
       <label class="field"
         ><span>URL / cURL</span
-        ><textarea
+        ><VTextarea
           v-model="source"
           aria-label="URL 或 cURL"
-          rows="2"
+          :rows="2"
+          auto-grow
+          :max-rows="6"
           spellcheck="false"
           placeholder="粘贴网址，或浏览器开发者工具中复制的 cURL（bash / POSIX）"
         />
       </label>
-      <button class="btn-ghost" :disabled="!source.trim() || importing" @click="importRequest">
+      <VBtn
+        class="self-end"
+        color="primary"
+        variant="tonal"
+        :disabled="!source.trim() || importing"
+        @click="importRequest"
+      >
         {{ importing ? '导入中…' : '导入请求' }}
-      </button>
+      </VBtn>
     </section>
     <div class="debug-workspace">
       <section class="card debug-request">
         <div class="debug-section-title">
           <strong>请求配置</strong>
-          <button
+          <VBtn
             v-if="removableCount"
+            variant="tonal"
+            size="small"
+            color="primary"
             type="button"
-            class="clean-headers"
             @click="clearBrowserHeaders"
           >
-            <BrushCleaning :size="15" />移除 Cookie 和 Referer <span>{{ removableCount }}</span>
-          </button>
+            <BrushCleaning :size="15" />移除 Cookie 和 Referer
+            <span class="rounded-md bg-panel px-1.5 tabular-nums">{{ removableCount }}</span>
+          </VBtn>
           <span v-else class="hint">试跑后自动去重保存 · 过滤常见凭据</span>
         </div>
         <div class="debug-address">
-          <AppSelect v-model="method" aria-label="请求方法" :options="HTTP_METHODS" /><input
+          <AppSelect v-model="method" aria-label="请求方法" :options="HTTP_METHODS" /><VTextField
             v-model="url"
-            class="control mono"
+            class="mono"
             aria-label="请求 URL"
             placeholder="https://example.com"
             @change="splitPastedUrl"
           />
         </div>
-        <nav class="debug-tabs" aria-label="请求编辑">
-          <button
+        <VTabs
+          v-model="editorTab"
+          color="primary"
+          density="compact"
+          class="debug-tabs"
+          aria-label="请求编辑"
+        >
+          <VTab
             v-for="tab in [
               { id: 'headers', label: 'Headers', count: headers.length },
               { id: 'query', label: '查询参数', count: query.length },
@@ -350,12 +374,11 @@ async function saveMonitor() {
               { id: 'cookies', label: 'Cookies', count: cookies.length },
             ]"
             :key="tab.id"
-            :aria-pressed="editorTab === tab.id"
-            @click="editorTab = tab.id"
+            :value="tab.id"
           >
             {{ tab.label }}<small>{{ tab.count }}</small>
-          </button>
-        </nav>
+          </VTab>
+        </VTabs>
         <div class="debug-editor">
           <PairEditor
             v-if="editorTab === 'headers'"
@@ -396,10 +419,11 @@ async function saveMonitor() {
               value-placeholder="表单值"
               add-label="添加表单字段"
             />
-            <textarea
+            <VTextarea
               v-else-if="bodyMode !== 'none'"
               v-model="body"
-              class="control mono debug-body"
+              class="mono"
+              :rows="7"
               aria-label="数据体"
               spellcheck="false"
               placeholder="输入请求正文"
@@ -410,8 +434,9 @@ async function saveMonitor() {
         <div class="debug-options">
           <label class="check"
             >超时
-            <input
-              v-model.number="timeout"
+            <VTextField
+              v-model="timeout"
+              class="timeout-input"
               type="number"
               min="0.1"
               max="30"
@@ -419,18 +444,29 @@ async function saveMonitor() {
               aria-label="超时秒数"
             />
             秒</label
-          ><label class="check"><input v-model="follow" type="checkbox" />跟随重定向</label
-          ><label class="check"><input v-model="verify" type="checkbox" />校验 TLS</label>
+          ><VCheckboxBtn v-model="follow" label="跟随重定向" /><VCheckboxBtn
+            v-model="verify"
+            label="校验 TLS"
+          />
         </div>
         <div class="debug-run">
           <div class="debug-libraries">
-            <label v-for="library in libraries" :key="library" class="check"
-              ><input v-model="selected" type="checkbox" :value="library" />{{ library }}</label
-            >
+            <VCheckboxBtn
+              v-for="library in libraries"
+              :key="library"
+              v-model="selected"
+              :value="library"
+              :label="library"
+            />
           </div>
-          <button class="btn-primary" :disabled="running || !url || !selected.length" @click="run">
+          <VBtn
+            color="primary"
+            variant="flat"
+            :disabled="running || !url || !selected.length"
+            @click="run"
+          >
             <Play :size="14" />{{ running ? '请求中…' : '分别试跑' }}
-          </button>
+          </VBtn>
         </div>
         <p class="hint">
           curl_cffi 使用 Chrome TLS 指纹；HTTP 响应成功后仍需核对目标内容。试跑配置存入历史，Cookie
@@ -464,13 +500,16 @@ async function saveMonitor() {
                 :class="{ selected: activeLibrary === row.response.requester }"
               >
                 <td>
-                  <button
-                    class="debug-library-button"
+                  <VBtn
+                    variant="text"
+                    size="small"
+                    class="min-w-0 px-1 font-mono"
+                    :color="activeLibrary === row.response.requester ? 'primary' : undefined"
                     :aria-pressed="activeLibrary === row.response.requester"
                     @click="activeLibrary = row.response.requester as Library"
                   >
                     {{ row.response.requester }}
-                  </button>
+                  </VBtn>
                 </td>
                 <td>{{ row.response.status_code ?? '—' }}</td>
                 <td>
@@ -481,8 +520,14 @@ async function saveMonitor() {
             </tbody>
           </table>
         </div>
-        <nav class="debug-tabs" aria-label="响应查看">
-          <button
+        <VTabs
+          v-model="outputTab"
+          color="primary"
+          density="compact"
+          class="debug-tabs"
+          aria-label="响应查看"
+        >
+          <VTab
             v-for="tab in [
               { id: 'body', label: '正文' },
               { id: 'headers', label: '响应头' },
@@ -490,30 +535,36 @@ async function saveMonitor() {
               { id: 'code', label: 'Python 代码' },
             ]"
             :key="tab.id"
-            :aria-pressed="outputTab === tab.id"
-            @click="outputTab = tab.id"
+            :value="tab.id"
           >
             {{ tab.label }}
-          </button>
-        </nav>
+          </VTab>
+        </VTabs>
         <div class="debug-output">
           <template v-if="outputTab === 'code'">
             <div class="toolbar">
-              <AppSelect
-                v-model="codeLibrary"
-                aria-label="代码请求库"
-                :options="libraries"
-              /><button class="btn-ghost" @click="exportCode"><Code :size="14" />生成代码</button
-              ><button v-if="code" class="icon-btn" aria-label="复制代码" @click="copy(code)">
-                <Copy :size="14" /></button
-              ><button
+              <AppSelect v-model="codeLibrary" aria-label="代码请求库" :options="libraries" /><VBtn
+                @click="exportCode"
+                ><Code :size="14" />生成代码</VBtn
+              ><VBtn
                 v-if="code"
-                class="icon-btn"
+                icon
+                variant="text"
+                size="small"
+                aria-label="复制代码"
+                @click="copy(code)"
+              >
+                <Copy :size="14" /></VBtn
+              ><VBtn
+                v-if="code"
+                icon
+                variant="text"
+                size="small"
                 aria-label="下载代码"
                 @click="download(code, `${codeLibrary}_request.py`)"
               >
                 <Download :size="14" />
-              </button>
+              </VBtn>
             </div>
             <pre v-if="code" class="pre mono">{{ code }}</pre>
             <p v-else class="debug-placeholder">按当前编辑配置生成可运行的 Python 代码。</p>
@@ -538,13 +589,12 @@ async function saveMonitor() {
             <template v-else
               ><div class="toolbar">
                 <span class="hint">绝对地址 · HTTP(S) · 去重</span
-                ><button
-                  class="btn-ghost"
+                ><VBtn
                   :disabled="!result.links.length"
                   @click="download(result.links.join('\n'), 'links.txt')"
                 >
                   <Download :size="14" />导出链接
-                </button>
+                </VBtn>
               </div>
               <p v-if="result.links_truncated || result.response.body_truncated" class="hint">
                 结果已截断，链接列表可能不完整（最多 1000 条）。
@@ -573,30 +623,6 @@ async function saveMonitor() {
 }
 .debug-section-title strong {
   font-size: 15px;
-}
-.clean-headers {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 9px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--sw-cyan) 24%, var(--sw-border));
-  background: color-mix(in srgb, var(--sw-cyan) 7%, var(--sw-panel));
-  color: var(--sw-accent-text);
-  font-size: 12px;
-  font-weight: 600;
-  transition: background 0.15s;
-}
-.clean-headers:hover {
-  background: color-mix(in srgb, var(--sw-cyan) 15%, var(--sw-panel));
-  border-color: var(--sw-cyan);
-}
-.clean-headers span {
-  background: var(--sw-panel);
-  border-radius: 6px;
-  min-width: 19px;
-  padding: 0 4px;
-  font-variant-numeric: tabular-nums;
 }
 .debug-address :deep(.sw-select) {
   font-weight: 700;

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { VBtn } from 'vuetify/components/VBtn'
+import { VTextField } from 'vuetify/components/VTextField'
 import AppSelect from '@/components/common/AppSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { api } from '@/lib/client'
@@ -65,16 +67,17 @@ async function copy() {
       </p>
       <div class="grid-2">
         <label class="field"
-          >模板名<input v-model="name" placeholder="例如 B 站粉丝与关注" maxlength="80"
+          >模板名<VTextField v-model="name" placeholder="例如 B 站粉丝与关注" maxlength="80"
         /></label>
         <label class="field"
           >让使用者填写<AppSelect
             v-model="parameter"
+            aria-label="让使用者填写的参数"
             :options="[...new Set(draft.query.map((r) => r.key))]"
         /></label>
       </div>
       <label class="field"
-        >参数显示名<input v-model="label" placeholder="例如 B 站账号 UID" maxlength="50"
+        >参数显示名<VTextField v-model="label" placeholder="例如 B 站账号 UID" maxlength="50"
       /></label>
       <code style="overflow-wrap: anywhere"
         >GET {{ draft.url }}?{{ parameter }}=&#123;{{ label || '输入值' }}&#125;</code
@@ -83,23 +86,20 @@ async function copy() {
         只分享上面的地址、请求库和 JSONPath
         规则。去掉全部原参数值、请求头、Cookie、正文、代理、通知和样本。默认每天一次。
       </p>
-      <button
+      <VBtn
         v-if="!link"
-        class="btn-ghost"
         type="button"
         :disabled="busy || !name.trim() || !label.trim() || !parameter"
         @click="save"
       >
         保存并生成分享链接
-      </button>
+      </VBtn>
       <div v-else class="toolbar">
-        <input
-          class="control"
-          style="flex: 1"
-          readonly
-          aria-label="模板链接"
-          :value="link"
-        /><button class="btn-ghost" type="button" @click="copy">复制链接</button>
+        <VTextField style="flex: 1" readonly aria-label="模板链接" :model-value="link" /><VBtn
+          type="button"
+          @click="copy"
+          >复制链接</VBtn
+        >
       </div>
       <p v-if="error" class="banner banner-danger">{{ error }}</p>
     </div>

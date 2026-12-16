@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { VTextField } from 'vuetify/components/VTextField'
+import { VBtn } from 'vuetify/components/VBtn'
 import {
   Activity,
   AlertTriangle,
@@ -11,7 +13,8 @@ import {
   Users,
   UserX,
 } from '@lucide/vue'
-import { onMounted, ref } from 'vue'
+import { displayZone } from '@/lib/timezone'
+import { onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -41,24 +44,28 @@ const userTasks = ref<Task[]>([])
 const userRuns = ref<RunSummary[]>([])
 const detailLoading = ref(false)
 const busyUserId = ref('')
+let loadVersion = 0
 
 async function loadAll() {
+  const version = ++loadVersion
   loading.value = true
   error.value = ''
   try {
     const [ov, page] = await Promise.all([
-      api<AdminOverview>('/admin/overview'),
+      api<AdminOverview>(withQuery('/admin/overview', { timezone: displayZone.value })),
       api<Page<AdminUserSummary>>(
         withQuery('/admin/users', { q: query.value.trim() || undefined, limit: 50 }),
       ),
     ])
+    if (version !== loadVersion) return
     overview.value = ov
     users.value = page.items
     totalUsers.value = page.total
   } catch (err) {
+    if (version !== loadVersion) return
     error.value = err instanceof ApiError ? err.message : '加载管理后台数据失败'
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -117,6 +124,7 @@ async function toggleDisabled(row: AdminUserSummary) {
   }
 }
 
+watch(displayZone, loadAll)
 onMounted(() => void loadAll())
 </script>
 
@@ -128,10 +136,10 @@ onMounted(() => void loadAll())
     accent="rose"
   >
     <template #actions>
-      <button class="btn" type="button" :disabled="loading" @click="loadAll">
+      <VBtn type="button" :disabled="loading" @click="loadAll">
         <RefreshCw :size="15" />
         刷新
-      </button>
+      </VBtn>
     </template>
 
     <LoadingSkeleton v-if="loading && !overview" />
@@ -186,17 +194,16 @@ onMounted(() => void loadAll())
         >
           <h2 style="margin: 0; font-size: 15px">用户列表（共 {{ totalUsers }} 人）</h2>
           <form style="display: flex; gap: 8px" @submit.prevent="loadAll">
-            <input
+            <VTextField
               v-model="query"
-              class="control"
               type="search"
               placeholder="搜索昵称 / handle / 邮箱 / sub"
               style="min-width: 240px"
             />
-            <button class="btn-ghost" type="submit">
+            <VBtn type="submit">
               <Search :size="14" />
               搜索
-            </button>
+            </VBtn>
           </form>
         </div>
 
@@ -253,12 +260,9 @@ onMounted(() => void loadAll())
                 </td>
                 <td>
                   <div class="row-actions" style="flex-wrap: wrap">
-                    <button class="btn-ghost" type="button" @click="inspectUser(row)">
-                      查看任务
-                    </button>
-                    <button
+                    <VBtn type="button" @click="inspectUser(row)"> 查看任务 </VBtn>
+                    <VBtn
                       v-if="row.user.id !== auth.user?.id"
-                      class="btn-ghost"
                       type="button"
                       :disabled="busyUserId === row.user.id"
                       @click="toggleAdmin(row)"
@@ -266,10 +270,9 @@ onMounted(() => void loadAll())
                       <ShieldOff v-if="row.user.is_admin" :size="14" />
                       <ShieldCheck v-else :size="14" />
                       {{ row.user.is_admin ? '取消管理' : '设为管理' }}
-                    </button>
-                    <button
+                    </VBtn>
+                    <VBtn
                       v-if="row.user.id !== auth.user?.id"
-                      class="btn-ghost"
                       type="button"
                       :disabled="busyUserId === row.user.id"
                       @click="toggleDisabled(row)"
@@ -277,7 +280,7 @@ onMounted(() => void loadAll())
                       <UserCheck v-if="row.user.disabled" :size="14" />
                       <UserX v-else :size="14" />
                       {{ row.user.disabled ? '恢复' : '禁用' }}
-                    </button>
+                    </VBtn>
                   </div>
                 </td>
               </tr>
@@ -306,7 +309,7 @@ onMounted(() => void loadAll())
               ID: {{ selected.user.id }} · 注册于 {{ formatDateTime(selected.user.created_at) }}
             </p>
           </div>
-          <button class="btn" type="button" @click="selected = null">收起</button>
+          <VBtn type="button" @click="selected = null">收起</VBtn>
         </div>
 
         <LoadingSkeleton v-if="detailLoading" />

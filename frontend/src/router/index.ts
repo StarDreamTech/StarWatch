@@ -1,4 +1,5 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { taskListPath, TASK_TYPE_LABEL } from '@/lib/constants'
 import type { ModuleId } from '@/lib/navigation'
 import type { TaskType } from '@/types/api'
 
@@ -10,6 +11,21 @@ declare module 'vue-router' {
     crumbs: string[]
     taskType?: TaskType
     fullscreen?: boolean
+  }
+}
+
+function detailRoute(taskType: TaskType, module: ModuleId): RouteRecordRaw {
+  return {
+    path: taskListPath(taskType) + '/:id',
+    name: module + '-detail',
+    component: () => import('@/views/TaskDetailView.vue'),
+    meta: {
+      title: '任务详情',
+      description: '查看任务状态、数值趋势和采集记录。',
+      module,
+      crumbs: [TASK_TYPE_LABEL[taskType], '任务详情'],
+      taskType,
+    },
   }
 }
 
@@ -84,8 +100,9 @@ const router = createRouter({
         crumbs: ['内容监控', '监控模板'],
       },
     },
+    detailRoute('page_change', 'pages'),
     {
-      path: '/pages/:id',
+      path: '/pages/:id/edit',
       name: 'pages-edit',
       component: () => import('@/views/TaskFormView.vue'),
       meta: {
@@ -120,8 +137,9 @@ const router = createRouter({
         taskType: 'api_check',
       },
     },
+    detailRoute('api_check', 'checks'),
     {
-      path: '/checks/:id',
+      path: '/checks/:id/edit',
       name: 'checks-edit',
       component: () => import('@/views/TaskFormView.vue'),
       meta: {
@@ -156,8 +174,9 @@ const router = createRouter({
         taskType: 'load_test',
       },
     },
+    detailRoute('load_test', 'load'),
     {
-      path: '/load/:id',
+      path: '/load/:id/edit',
       name: 'load-edit',
       component: () => import('@/views/TaskFormView.vue'),
       meta: {

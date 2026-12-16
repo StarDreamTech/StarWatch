@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
+import { useDisplay } from 'vuetify'
+import { VNavigationDrawer } from 'vuetify/components/VNavigationDrawer'
+import { VBtn } from 'vuetify/components/VBtn'
+import { X } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { MODULES } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth'
@@ -7,21 +11,34 @@ import { useUiStore } from '@/stores/ui'
 
 const route = useRoute()
 const ui = useUiStore()
+const { width } = useDisplay()
+const mobile = computed(() => width.value < 768)
+watch(mobile, (active) => {
+  if (!active) ui.drawerOpen = false
+})
 const auth = useAuthStore()
 const visibleModules = computed(() => MODULES.filter((item) => !item.adminOnly || auth.isAdmin))
 </script>
 
 <template>
-  <div v-if="ui.drawerOpen" class="mobile-only">
-    <button
-      class="drawer-backdrop"
-      type="button"
-      aria-label="关闭导航"
-      @click="ui.drawerOpen = false"
-    />
-    <nav class="drawer" aria-label="移动导航">
+  <VNavigationDrawer
+    v-if="mobile"
+    v-model="ui.drawerOpen"
+    temporary
+    touchless
+    :width="Math.min(320, width * 0.86)"
+  >
+    <template #prepend>
+      <div class="flex items-center justify-between border-b border-line px-4 py-2">
+        <strong>星哨</strong>
+        <VBtn icon size="small" variant="text" aria-label="关闭导航" @click="ui.drawerOpen = false">
+          <X :size="18" />
+        </VBtn>
+      </div>
+    </template>
+    <nav class="px-2 pb-6" aria-label="移动导航">
       <section v-for="item in visibleModules" :key="item.id" :data-accent="item.accent">
-        <h2>{{ item.name }}</h2>
+        <h2 class="mx-3 mt-4 mb-1.5 text-[13px] text-muted">{{ item.name }}</h2>
         <RouterLink
           v-for="child in item.children"
           :key="child.to + item.id"
@@ -38,5 +55,5 @@ const visibleModules = computed(() => MODULES.filter((item) => !item.adminOnly |
         </RouterLink>
       </section>
     </nav>
-  </div>
+  </VNavigationDrawer>
 </template>

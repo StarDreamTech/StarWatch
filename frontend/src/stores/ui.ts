@@ -41,9 +41,6 @@ export const useUiStore = defineStore('ui', () => {
   const drawerOpen = ref(false)
   const submenuCollapsed = ref(false)
   const notice = ref<string | null>(null)
-  const searchOpen = ref(false)
-  const bellOpen = ref(false)
-  const menuOpen = ref(false)
   const pendingConfirm = ref<PendingConfirm | null>(null)
   let listenersBound = false
 
@@ -107,12 +104,6 @@ export const useUiStore = defineStore('ui', () => {
     drawerOpen.value = false
   }
 
-  function closePopovers() {
-    searchOpen.value = false
-    bellOpen.value = false
-    menuOpen.value = false
-  }
-
   function flash(message: string) {
     notice.value = message
     window.setTimeout(() => {
@@ -136,15 +127,11 @@ export const useUiStore = defineStore('ui', () => {
     drawerOpen,
     submenuCollapsed,
     notice,
-    searchOpen,
-    bellOpen,
-    menuOpen,
     pendingConfirm,
     applyTheme,
     hydrateTheme,
     toggleTheme,
     openModule,
-    closePopovers,
     flash,
     confirm,
     settleConfirm,

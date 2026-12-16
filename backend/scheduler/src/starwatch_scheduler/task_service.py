@@ -29,11 +29,21 @@ class TaskService:
         """绑定存储。"""
         self._repo = repo
 
-    async def create_task(self, body: TaskCreate, *, owner_id: str | None = None) -> Task:
-        """校验并创建任务。下一次运行时间从现在开始算。"""
+    async def create_task(
+        self, body: TaskCreate, *, owner_id: str | None = None, run_on_create: bool = False
+    ) -> Task:
+        """创建任务。首次采集随任务一起加锁，保留下一次常规定时时间。"""
+        if run_on_create and (not body.enabled or body.task_type is not TaskType.PAGE_CHANGE):
+            raise StarWatchError(
+                "invalid_task", "仅新建并启用的内容监控支持立即采集", status_code=422
+            )
         schedule = _validated_schedule(body)
         now = utcnow()
         task = _new_task(body, schedule, now, str(uuid4()), owner_id=owner_id)
+        if run_on_create:
+            task = task.model_copy(
+                update={"running": True, "last_run_at": now, "lock_token": str(uuid4())}
+            )
         return await self._repo.create_task(task)
 
     async def replace_task(
@@ -91,6 +101,13 @@ class TaskService:
         existing = await self._require(task_id, owner_id=owner_id)
         updated = existing.model_copy(update={"enabled": enabled, "updated_at": utcnow()})
         return await self._repo.save_task(updated)
+
+    async def rename_task(self, task_id: str, name: str, *, owner_id: str | None = None) -> Task:
+        """只修改任务名称，保留调度、请求和运行状态。"""
+        updated = await self._repo.rename_task(task_id, name, utcnow(), owner_id=owner_id)
+        if updated is None:
+            raise NotFoundError("任务不存在")
+        return updated
 
     async def get_task(self, task_id: str, *, owner_id: str | None = None) -> Task:
         """读取任务。不存在或不属于当前用户时抛出 NotFoundError。"""

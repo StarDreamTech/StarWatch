@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VBtn } from 'vuetify/components/VBtn'
 import { onMounted, ref } from 'vue'
 import { api } from '@/lib/client'
 import { formatDateTime } from '@/lib/format'
@@ -62,7 +63,7 @@ onMounted(load)
   <section class="card form-card">
     <div v-if="collection === 'history'" class="toolbar">
       <h2>请求历史</h2>
-      <button class="btn-ghost" @click="$emit('close')">收起</button>
+      <VBtn @click="$emit('close')">收起</VBtn>
     </div>
     <p v-if="collection === 'history'" class="hint">
       只保存试跑配置，不保存响应。导入后可继续编辑，不会自动发送。
@@ -81,8 +82,8 @@ onMounted(load)
             </p>
             <p class="hint params">{{ row.request.url.split('?')[1] }}</p>
           </div>
-          <button class="btn-ghost" @click="$emit('restore', row)">一键导入</button>
-          <button class="btn-ghost" @click="remove(row.id)">删除</button>
+          <VBtn @click="$emit('restore', row)">一键导入</VBtn>
+          <VBtn @click="remove(row.id)">删除</VBtn>
         </template>
         <template v-else>
           <div class="personal">
@@ -92,9 +93,9 @@ onMounted(load)
             </p>
             <code>{{ row.endpoint }}</code>
           </div>
-          <RouterLink class="btn-ghost" :to="'/pages/new?template=' + row.id">使用模板</RouterLink>
-          <button class="btn-ghost" @click="copy(row.id)"><Copy :size="14" />复制链接</button>
-          <button class="btn-ghost" @click="remove(row.id)"><Link2Off :size="14" />取消分享</button>
+          <VBtn :to="'/pages/new?template=' + row.id">使用模板</VBtn>
+          <VBtn @click="copy(row.id)"><Copy :size="14" />复制链接</VBtn>
+          <VBtn @click="remove(row.id)"><Link2Off :size="14" />取消分享</VBtn>
         </template>
       </div>
     </div>
@@ -105,9 +106,9 @@ onMounted(load)
           : '还没有模板。在「新建监控」中配置带查询参数的 HTTPS GET 请求，提取 JSON 字段后，在「设置计划」里选择「保存为模板并分享」。'
       }}
     </p>
-    <button v-if="more" class="btn-ghost" :disabled="busy" @click="load">加载更多</button>
+    <VBtn v-if="more" :disabled="busy" @click="load">加载更多</VBtn>
     <p v-if="busy" class="hint">正在加载…</p>
-    <p v-if="error" role="alert">{{ error }} <button @click="load">重试</button></p>
+    <p v-if="error" role="alert">{{ error }} <VBtn size="small" @click="load">重试</VBtn></p>
   </section>
 </template>
 <style scoped>

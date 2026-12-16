@@ -284,6 +284,20 @@ class MongoRepository:
         await self._tasks.replace_one({"_id": task.id}, dump_task(task), upsert=True)
         return task
 
+    async def rename_task(
+        self, task_id: str, name: str, updated_at: datetime, *, owner_id: str | None
+    ) -> Task | None:
+        """使用局部更新保留同期的调度器运行状态。"""
+        query = {"_id": task_id}
+        if owner_id is not None:
+            query["owner_id"] = owner_id
+        document = await self._tasks.find_one_and_update(
+            query,
+            {"$set": {"name": name, "updated_at": updated_at}},
+            return_document=ReturnDocument.AFTER,
+        )
+        return load_task(document) if document else None
+
     async def get_task(self, task_id: str) -> Task | None:
         """读取任务。"""
         document = await self._tasks.find_one({"_id": task_id})

@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { VBtn } from 'vuetify/components/VBtn'
+import { VTextField } from 'vuetify/components/VTextField'
 import {
   CalendarClock,
+  Activity,
   ChartSpline,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   LayoutTemplate,
@@ -16,14 +20,18 @@ import {
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppSelect from '@/components/common/AppSelect.vue'
-import AppSwitch from '@/components/common/AppSwitch.vue'
-import { describeSchedule, scheduleTime } from '@/lib/schedule'
+import { VSwitch } from 'vuetify/components/VSwitch'
+import { describeSchedule } from '@/lib/schedule'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
 import OutcomeBadge from '@/components/common/OutcomeBadge.vue'
+import TaskRename from '@/components/common/TaskRename.vue'
+import TaskActivity from '@/components/common/TaskActivity.vue'
+import { endpoint, metricNames } from '@/lib/activity'
 import { ApiError, api, withQuery } from '@/lib/client'
-import { LIST_POLL_MS, PAGE_SIZE, taskEditorPath } from '@/lib/constants'
+import { LIST_POLL_MS, PAGE_SIZE, taskDetailPath, taskEditorPath } from '@/lib/constants'
+import { displayLabel, displayZone, ianaZone, zoneLabel, scheduleTime } from '@/lib/timezone'
 import { formatDateTime } from '@/lib/format'
 import { moduleById } from '@/lib/navigation'
 import { useCatalogStore } from '@/stores/catalog'
@@ -41,6 +49,7 @@ const keyword = ref('')
 const loading = ref(true)
 const error = ref('')
 const busyId = ref('')
+const expandedId = ref('')
 let timer = 0
 let searchTimer = 0
 
@@ -78,6 +87,7 @@ async function load(): Promise<void> {
       return load()
     }
     tasks.value = result.items
+    if (!tasks.value.some((task) => task.id === expandedId.value)) expandedId.value = ''
     total.value = result.total
     await catalog.refresh()
   } catch (caught) {
@@ -92,6 +102,7 @@ watch(
   () => route.name,
   () => {
     page.value = 1
+    expandedId.value = ''
     keyword.value = ''
     loading.value = true
     void load()
@@ -112,6 +123,12 @@ onUnmounted(() => {
   window.clearInterval(timer)
   window.clearTimeout(searchTimer)
 })
+
+function renamed(saved: Task) {
+  const row = tasks.value.find((item) => item.id === saved.id)
+  if (row) row.name = saved.name
+  void load()
+}
 
 async function toggle(task: Task) {
   busyId.value = task.id
@@ -189,22 +206,23 @@ async function remove(task: Task) {
     :accent="current.accent"
   >
     <template #actions>
-      <RouterLink v-if="taskType === 'page_change'" class="btn-ghost" to="/pages/templates"
-        ><LayoutTemplate :size="15" />监控模板</RouterLink
+      <VBtn v-if="taskType === 'page_change'" to="/pages/templates"
+        ><LayoutTemplate :size="15" />监控模板</VBtn
       >
-      <RouterLink class="btn-primary" :to="taskEditorPath(taskType)">
+      <VBtn color="primary" variant="flat" :to="taskEditorPath(taskType)">
         <Plus :size="16" />
         新建
-      </RouterLink>
+      </VBtn>
     </template>
     <div class="list-filters">
-      <label class="finder"
-        ><Search :size="16" /><input
-          v-model="keyword"
-          type="search"
-          placeholder="搜索任务名称或地址"
-          aria-label="搜索当前列表"
-      /></label>
+      <VTextField
+        v-model="keyword"
+        :prepend-inner-icon="Search"
+        class="finder"
+        type="search"
+        placeholder="搜索任务名称或地址"
+        aria-label="搜索当前列表"
+      />
       <span class="hint">共 {{ total }} 项</span>
       <div class="sort">
         <AppSelect
@@ -217,15 +235,17 @@ async function remove(task: Task) {
             { value: 'next', label: '下次运行' },
           ]"
         />
-        <button
+        <VBtn
           v-if="sortKey"
-          class="icon-btn"
+          icon
+          variant="text"
+          size="small"
           type="button"
           :title="ascending ? '当前升序，点击降序' : '当前降序，点击升序'"
           @click="ascending = !ascending"
         >
           <ArrowDownUp :size="15" />
-        </button>
+        </VBtn>
       </div>
     </div>
     <p v-if="error" class="banner banner-danger" role="alert">{{ error }}</p>
@@ -241,29 +261,35 @@ async function remove(task: Task) {
       :icon="current.icon"
       :accent="current.accent"
     >
-      <RouterLink v-if="!keyword.trim()" class="btn-primary" :to="taskEditorPath(taskType)"
-        >新建任务</RouterLink
+      <VBtn v-if="!keyword.trim()" color="primary" variant="flat" :to="taskEditorPath(taskType)"
+        >新建任务</VBtn
       >
     </EmptyState>
     <div v-else class="task-list">
-      <article v-for="task in sorted" :key="task.id" class="task-card card">
+      <article
+        v-for="task in sorted"
+        :key="task.id"
+        class="task-card card"
+        :class="{ expanded: expandedId === task.id }"
+      >
         <div class="task-main">
           <div class="identity">
             <div class="title-line">
-              <RouterLink
-                class="task-name"
-                :title="task.name"
-                :to="taskEditorPath(taskType, task.id)"
-                >{{ task.name }}</RouterLink
-              >
+              <div class="flex min-w-0 items-center gap-1">
+                <RouterLink
+                  class="task-name"
+                  :title="task.name"
+                  :to="taskDetailPath(taskType, task.id)"
+                  >{{ task.name }}</RouterLink
+                >
+                <TaskRename :task="task" @saved="renamed" />
+              </div>
               <span v-if="task.running" class="badge" data-tone="cyan">运行中</span>
               <OutcomeBadge v-else :outcome="task.last_outcome" />
             </div>
             <div class="address">
               <span>{{ task.request.method }}</span
-              ><code :title="task.request.url.split('?')[0]">{{
-                task.request.url.split('?')[0]
-              }}</code>
+              ><code :title="endpoint(task.request.url)">{{ endpoint(task.request.url) }}</code>
             </div>
             <p v-if="task.description" class="hint note">{{ task.description }}</p>
           </div>
@@ -271,30 +297,27 @@ async function remove(task: Task) {
             <div class="frequency" :title="task.schedule.expression">
               <CalendarClock :size="16" />{{ describeSchedule(task.schedule.expression) }}
               <small v-if="task.schedule.kind === 'cron'">{{
-                task.schedule.timezone === 'UTC+08:00' ? '北京时间' : 'UTC'
+                zoneLabel(task.schedule.timezone)
               }}</small>
             </div>
             <p v-if="task.enabled" class="hint">
-              下次
-              {{
-                scheduleTime(
-                  task.next_run_at,
-                  task.schedule.timezone,
-                  task.schedule.kind === 'interval',
-                )
-              }}{{
-                task.schedule.kind === 'interval'
-                  ? task.schedule.timezone === 'UTC+08:00'
-                    ? ' 北京时间'
-                    : ' UTC'
-                  : ''
-              }}
+              <time :datetime="task.next_run_at"
+                >下次运行
+                {{ scheduleTime(task.next_run_at, task.schedule.kind === 'interval') }}</time
+              >
+              <span
+                v-if="
+                  task.schedule.kind === 'interval' ||
+                  ianaZone(task.schedule.timezone) !== displayZone
+                "
+                >{{ displayLabel }}</span
+              >
             </p>
             <p v-else class="hint">已暂停自动运行</p>
           </div>
           <div class="toggle">
             <span>{{ task.enabled ? '已启用' : '已暂停' }}</span>
-            <AppSwitch
+            <VSwitch
               :aria-label="'自动运行 ' + task.name"
               :model-value="task.enabled"
               :disabled="!!busyId"
@@ -310,58 +333,74 @@ async function remove(task: Task) {
             <span v-if="task.last_run_at">上次 {{ formatDateTime(task.last_run_at) }}</span>
           </div>
           <div class="actions">
-            <RouterLink
-              v-if="task.extract_rules.some((r) => r.value_type === 'integer')"
-              :to="taskEditorPath(taskType, task.id)"
-              ><ChartSpline :size="15" />趋势</RouterLink
+            <VBtn
+              v-if="metricNames(task).length"
+              variant="text"
+              size="small"
+              color="primary"
+              :to="taskDetailPath(taskType, task.id)"
+              ><ChartSpline :size="15" />趋势</VBtn
             >
-            <RouterLink :to="{ path: '/runs', query: { task_id: task.id } }"
-              ><ScrollText :size="15" />日志</RouterLink
+            <VBtn
+              :variant="expandedId === task.id ? 'tonal' : 'text'"
+              size="small"
+              class="expand"
+              aria-label="运行动态"
+              title="运行动态"
+              :aria-expanded="expandedId === task.id"
+              @click="expandedId = expandedId === task.id ? '' : task.id"
+              ><Activity :size="15" /><span><span class="prefix">运行</span>动态</span
+              ><ChevronDown :size="13" class="arrow"
+            /></VBtn>
+            <VBtn variant="text" size="small" :to="{ path: '/runs', query: { task_id: task.id } }"
+              ><ScrollText :size="15" />日志</VBtn
             >
-            <RouterLink :to="taskEditorPath(taskType, task.id)"
-              ><Pencil :size="14" />编辑</RouterLink
+            <VBtn variant="text" size="small" :to="taskEditorPath(taskType, task.id)"
+              ><Pencil :size="14" />编辑</VBtn
             >
-            <button
+            <VBtn
+              size="small"
               type="button"
-              class="manual"
+              color="primary"
+              variant="tonal"
               :disabled="!!busyId || task.running"
               @click="run(task)"
             >
               <Play :size="14" />运行
-            </button>
-            <button
+            </VBtn>
+            <VBtn
+              size="small"
               type="button"
-              class="delete"
+              icon
+              variant="text"
+              color="error"
               title="删除任务"
               :aria-label="'删除 ' + task.name"
               :disabled="!!busyId"
               @click="remove(task)"
             >
               <Trash2 :size="15" />
-            </button>
+            </VBtn>
           </div>
         </footer>
+        <div v-if="expandedId === task.id" class="border-t border-line px-4 py-4 md:px-5">
+          <TaskActivity :task="task" />
+        </div>
       </article>
       <div v-if="total > PAGE_SIZE" class="pager">
-        <button class="btn-ghost" type="button" :disabled="page <= 1" @click="goToPage(page - 1)">
+        <VBtn type="button" :disabled="page <= 1" @click="goToPage(page - 1)">
           <ChevronLeft :size="16" />上一页
-        </button>
+        </VBtn>
         <span>{{ page }} / {{ Math.ceil(total / PAGE_SIZE) }}</span>
-        <button
-          class="btn-ghost"
-          type="button"
-          :disabled="page * PAGE_SIZE >= total"
-          @click="goToPage(page + 1)"
-        >
+        <VBtn type="button" :disabled="page * PAGE_SIZE >= total" @click="goToPage(page + 1)">
           下一页<ChevronRight :size="16" />
-        </button>
+        </VBtn>
       </div>
     </div>
   </ModulePageShell>
 </template>
 <style scoped>
 .list-filters,
-.finder,
 .sort,
 .title-line,
 .address,
@@ -369,8 +408,7 @@ async function remove(task: Task) {
 .toggle,
 footer,
 .meta,
-.actions,
-.actions > * {
+.actions {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -382,21 +420,6 @@ footer,
 .finder {
   flex: 1 1 180px;
   max-width: 360px;
-  background: var(--sw-panel);
-  border-radius: 10px;
-  border: 1px solid var(--sw-border-strong);
-  padding: 0 12px;
-  color: var(--sw-muted);
-  height: 37px;
-}
-.finder input {
-  outline: none;
-  min-width: 0;
-  width: 100%;
-  color: var(--sw-ink);
-}
-.finder:focus-within {
-  border-color: var(--sw-cyan);
 }
 .sort {
   margin-left: auto;
@@ -418,12 +441,18 @@ footer,
 .task-card:hover {
   border-color: var(--sw-border-strong);
 }
+.task-card.expanded {
+  border-color: color-mix(in srgb, var(--sw-plot) 45%, var(--sw-border));
+}
+.expanded .arrow {
+  transform: rotate(180deg);
+}
 .task-main {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr) auto;
   align-items: center;
   gap: 20px;
-  padding: 19px 21px;
+  padding: 15px 20px;
 }
 .identity,
 .timing {
@@ -483,6 +512,10 @@ footer,
   font-weight: 400;
 }
 .timing p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  overflow-wrap: anywhere;
   margin-top: 7px;
   font-variant-numeric: tabular-nums;
 }
@@ -492,7 +525,7 @@ footer,
   color: var(--sw-muted);
 }
 footer {
-  padding: 9px 14px 9px 21px;
+  padding: 7px 14px 7px 20px;
   flex-wrap: wrap;
   justify-content: space-between;
   border-top: 1px solid var(--sw-border);
@@ -512,30 +545,16 @@ footer {
   gap: 4px;
   flex-wrap: wrap;
 }
-.actions > * {
-  min-height: 32px;
-  padding: 0 10px;
-  gap: 5px;
-  border-radius: 7px;
-  white-space: nowrap;
+.actions .v-btn {
+  min-width: 0;
+  padding-inline: 10px;
+  height: 32px;
+}
+.actions .v-btn--variant-text:not(.v-btn--icon, .text-primary) {
   color: var(--sw-muted);
-  font-size: 13px;
 }
-.actions > *:hover,
-.actions .manual {
-  background: color-mix(in srgb, var(--sw-cyan) 10%, transparent);
-  color: var(--sw-accent-text);
-}
-.actions .manual:hover {
-  background: color-mix(in srgb, var(--sw-cyan) 18%, transparent);
-}
-.actions .delete:hover {
-  background: #f43f5e10;
-  color: var(--sw-rose);
-}
-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
+.actions .v-btn--icon {
+  width: 32px;
 }
 @container (max-width:720px) {
   .task-main {
@@ -561,7 +580,7 @@ button:disabled {
   footer {
     padding: 11px 14px;
   }
-  .actions > * {
+  .actions .v-btn {
     padding: 0 7px;
   }
 }
@@ -574,14 +593,27 @@ button:disabled {
     justify-content: space-between;
     gap: 0;
   }
-  .actions > * {
+  .actions .v-btn {
     padding: 0 4px;
+    height: 36px;
+  }
+  .actions .arrow,
+  .actions a + .expand .prefix {
+    display: none;
   }
   .meta {
     gap: 6px;
   }
   .meta span + span {
     padding-left: 6px;
+  }
+}
+@container (max-width:350px) {
+  .actions .v-btn:not(.v-btn--icon) {
+    flex: 1;
+  }
+  .actions .v-btn:not(.v-btn--icon) svg {
+    display: none;
   }
 }
 @media (max-width: 560px) {

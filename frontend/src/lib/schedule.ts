@@ -1,6 +1,5 @@
 import cronstrue from 'cronstrue'
 import 'cronstrue/locales/zh_CN'
-import type { Schedule } from '@/types/api'
 
 export const modes = {
   interval: '固定间隔',
@@ -121,17 +120,4 @@ export function describeSchedule(expression: string) {
         return '自定义 Cron'
       }
   }
-}
-
-export function scheduleTime(value: string, zone: Schedule['timezone'], seconds = false) {
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: zone === 'UTC+08:00' ? 'Asia/Shanghai' : 'UTC',
-    hourCycle: 'h23',
-    month: '2-digit',
-    day: '2-digit',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: seconds ? '2-digit' : undefined,
-  }).format(new Date(value))
 }

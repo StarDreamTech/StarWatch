@@ -77,7 +77,7 @@ def start_of_local_day(now: datetime, timezone_name: str) -> datetime:
     """
     zone: tzinfo
     try:
-        zone = ZoneInfo(timezone_name)
+        zone = ZoneInfo("Asia/Shanghai" if timezone_name == "UTC+08:00" else timezone_name)
     except ZoneInfoNotFoundError:
         zone = UTC
     local = now.astimezone(zone)

@@ -288,6 +288,11 @@ def test_stardream_oauth_isolation_and_admin_dashboard() -> None:
         assert bob.get("/api/tasks").json()["total"] == 0
         assert bob.get(f"/api/tasks/{alice_task_id}").status_code == 404
         assert bob.delete(f"/api/tasks/{alice_task_id}").status_code == 404
+        name_path = f"/api/tasks/{alice_task_id}/name"
+        assert anon.patch(name_path, json={"name": "其他名称"}).status_code == 401
+        assert bob.patch(name_path, json={"name": "其他名称"}).status_code == 404
+        assert alice.get(f"/api/tasks/{alice_task_id}").json()["name"] == "爱丽丝的监控"
+        assert alice.patch(name_path, json={"name": "新名称"}).json()["name"] == "新名称"
         assert bob.get("/api/admin/users").status_code == 403
 
         assert bob.get(f"/api/tasks/{alice_task_id}/metrics").status_code == 404

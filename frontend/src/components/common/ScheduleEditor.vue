@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { VTextField } from 'vuetify/components/VTextField'
+import { VBtn } from 'vuetify/components/VBtn'
+import { computed, reactive, ref, watch } from 'vue'
 import { CalendarClock, Clock3, CodeXml } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { api, ApiError, withQuery } from '@/lib/client'
+import { displayZone, displayLabel, ianaZone, zoneLabel, scheduleTime } from '@/lib/timezone'
 import type { Schedule } from '@/types/api'
 import {
   describeSchedule,
   readPlan,
   writePlan,
-  scheduleTime,
   days,
   modes,
   units,
@@ -21,6 +23,13 @@ defineProps<{ enabled: boolean }>()
 const route = useRoute()
 const expression = defineModel<string>({ required: true })
 const zone = defineModel<Schedule['timezone']>('zone', { required: true })
+const zoneOptions = computed(() => {
+  const values = [displayZone.value, 'Asia/Shanghai', 'UTC', ianaZone(zone.value)]
+  return [...new Set(values)].map((value) => ({
+    value: value === ianaZone(zone.value) ? zone.value : value,
+    label: zoneLabel(value) + (value === displayZone.value ? ' · 主站偏好' : ''),
+  }))
+})
 const plan = reactive(readPlan(expression.value))
 const hours = Array.from({ length: 24 }, (_, i) => pad(i))
 const minutes = Array.from({ length: 60 }, (_, i) => pad(i))
@@ -88,35 +97,35 @@ watch(
 )
 </script>
 <template>
-  <section class="schedule-editor">
-    <div class="plan-head">
-      <h2><CalendarClock :size="18" />运行计划</h2>
-      <AppSelect
-        v-model="zone"
-        aria-label="运行时区"
-        :options="[
-          { value: 'UTC+08:00', label: '北京时间 (UTC+8)' },
-          { value: 'UTC', label: '世界时 (UTC)' },
-        ]"
-      />
+  <section class="grid min-w-0 gap-4 py-1">
+    <div class="plan-head flex flex-wrap items-center justify-between gap-3">
+      <h2 class="flex items-center gap-2 font-semibold"><CalendarClock :size="18" />运行计划</h2>
+      <span v-if="plan.mode === 'interval'" class="hint">{{ displayLabel }}</span>
+      <AppSelect v-else v-model="zone" aria-label="运行时区" :options="zoneOptions" />
     </div>
-    <div class="modes" role="group" aria-label="运行频率">
-      <button
+    <div
+      class="modes grid grid-cols-3 gap-1 rounded-xl bg-canvas p-1 lg:grid-cols-6"
+      role="group"
+      aria-label="运行频率"
+    >
+      <VBtn
         v-for="(label, mode) in modes"
         :key="mode"
         type="button"
         :aria-pressed="plan.mode === mode"
+        :color="plan.mode === mode ? 'primary' : undefined"
+        :variant="plan.mode === mode ? 'flat' : 'text'"
         @click="switchMode(mode)"
       >
         <CodeXml v-if="mode === 'cron'" :size="15" />{{ label }}
-      </button>
+      </VBtn>
     </div>
-    <div v-if="plan.mode === 'interval'" class="line">
+    <div v-if="plan.mode === 'interval'" class="line flex flex-wrap items-center gap-2.5">
       每
-      <input
+      <VTextField
         v-model="plan.amount"
         inputmode="numeric"
-        class="control"
+        class="amount"
         aria-label="间隔数值"
         maxlength="8"
       />
@@ -127,9 +136,9 @@ watch(
       />
       运行一次<span class="hint">最短 5 秒，最长 366 天</span>
     </div>
-    <div v-else-if="plan.mode === 'cron'" class="custom">
+    <div v-else-if="plan.mode === 'cron'" class="grid min-w-0 gap-2.5">
       <label class="field"
-        >Cron 表达式<input
+        >Cron 表达式<VTextField
           v-model="plan.custom"
           class="mono"
           maxlength="120"
@@ -137,26 +146,45 @@ watch(
           spellcheck="false"
       /></label>
       <span class="hint">分 / 时 / 日 / 月 / 周 · 周日为 0 或 7</span>
-      <div class="examples">
-        <button type="button" @click="plan.custom = '*/15 * * * *'">每 15 分钟</button>
-        <button type="button" @click="plan.custom = '0 9 * * 1-5'">周一至周五 09:00</button>
-        <button type="button" @click="plan.custom = '0 9,18 * * *'">每天 09:00 和 18:00</button>
+      <div class="flex flex-wrap gap-2">
+        <VBtn size="small" type="button" @click="plan.custom = '*/15 * * * *'">每 15 分钟</VBtn>
+        <VBtn size="small" type="button" @click="plan.custom = '0 9 * * 1-5'"
+          >周一至周五 09:00</VBtn
+        >
+        <VBtn size="small" type="button" @click="plan.custom = '0 9,18 * * *'"
+          >每天 09:00 和 18:00</VBtn
+        >
       </div>
     </div>
     <template v-else>
-      <div v-if="plan.mode === 'weekly'" class="week" role="group" aria-label="选择星期">
-        <button
+      <div
+        v-if="plan.mode === 'weekly'"
+        class="week flex flex-wrap gap-2"
+        role="group"
+        aria-label="选择星期"
+      >
+        <VBtn
           v-for="d in order"
           :key="d"
           type="button"
           :aria-pressed="plan.week.includes(d)"
+          size="small"
+          :variant="plan.week.includes(d) ? 'tonal' : 'outlined'"
+          :color="plan.week.includes(d) ? 'primary' : undefined"
           @click="toggleDay(d)"
         >
           {{ days[d] }}
-        </button>
-        <button type="button" @click="plan.week = [1, 2, 3, 4, 5]">周一至周五</button>
+        </VBtn>
+        <VBtn
+          color="primary"
+          variant="text"
+          size="small"
+          type="button"
+          @click="plan.week = [1, 2, 3, 4, 5]"
+          >周一至周五</VBtn
+        >
       </div>
-      <div class="line">
+      <div class="line flex flex-wrap items-center gap-2.5">
         <template v-if="plan.mode === 'monthly'"
           >每月<AppSelect v-model="plan.date" :options="dates" aria-label="每月日期"
         /></template>
@@ -171,159 +199,95 @@ watch(
         >
       </div>
     </template>
-    <div class="preview" aria-live="polite">
-      <p v-if="error" class="problem" role="alert">{{ error }}</p>
+    <div class="preview min-w-0 rounded-xl border px-4 py-3" aria-live="polite">
+      <p v-if="error" class="text-sm text-rose" role="alert">{{ error }}</p>
       <span v-else-if="!upcoming.length" class="hint">正在计算运行时间…</span>
       <template v-else>
-        <div class="summary">
+        <div class="flex flex-wrap items-center gap-2">
           <Clock3 :size="16" /><strong>{{ describeSchedule(expression) }}</strong>
-          <button
+          <VBtn
             v-if="plan.mode !== 'cron' && plan.mode !== 'interval'"
             type="button"
             title="编辑 Cron 表达式"
+            class="ml-auto"
+            variant="text"
+            color="primary"
+            size="small"
             @click="switchMode('cron')"
           >
             Cron <code>{{ expression }}</code>
-          </button>
+          </VBtn>
         </div>
-        <div class="dates">
+        <div
+          class="dates mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-muted tabular-nums"
+        >
+          <span v-if="plan.mode !== 'interval' && ianaZone(zone) !== displayZone"
+            >按 {{ displayLabel }} 显示</span
+          >
           <span
             >{{ enabled ? '' : '启用后 · '
             }}{{
               readPlan(expression).mode === 'interval' && !route.params.id
                 ? '从现在起推算'
-                : '接下来三次'
+                : '接下来 3 次定时运行'
             }}</span
           >
           <time v-for="time in upcoming" :key="time" :datetime="time">{{
-            scheduleTime(time, zone, readPlan(expression).mode === 'interval')
+            scheduleTime(time, readPlan(expression).mode === 'interval')
           }}</time>
         </div>
       </template>
     </div>
   </section>
 </template>
+
 <style scoped>
-.schedule-editor {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 15px;
-  padding: 6px 0;
-}
-.plan-head,
-h2,
-.line,
-.week,
-.summary,
-.dates,
-.examples {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 9px;
-}
-.plan-head {
-  justify-content: space-between;
+.plan-head :deep(.sw-select) {
+  flex: 0 1 246px;
+  max-width: 100%;
 }
 .plan-head svg,
-.summary {
+.preview strong,
+.preview svg {
   color: var(--sw-accent-text);
 }
-.modes {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  background: var(--sw-canvas);
-  border-radius: 11px;
-  gap: 4px;
-  padding: 4px;
-}
-.modes button,
-.week button,
-.examples button,
-.summary button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--sw-muted);
-  border-radius: 8px;
-  padding: 7px;
-  font-weight: 550;
-  border: 1px solid transparent;
-}
-.modes button:hover,
-.week button:hover,
-.examples button:hover,
-.summary button:hover {
-  color: var(--sw-accent-text);
-  background: var(--sw-panel-elevated);
-}
-.modes button[aria-pressed='true'] {
-  background: var(--sw-panel);
-  color: var(--sw-accent-text);
-  border-color: var(--sw-border);
-  box-shadow: var(--sw-shadow);
-}
-.week button,
-.examples button,
-.summary button {
-  padding: 5px 10px;
-  border-color: var(--sw-border);
-  background: var(--sw-panel);
-}
-.week button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--sw-cyan) 10%, transparent);
-  color: var(--sw-accent-text);
-  border-color: var(--sw-cyan);
+.modes .v-btn {
+  min-width: 0;
+  padding-inline: 6px;
 }
 .line :deep(.sw-select) {
-  min-width: 74px;
+  flex: 0 0 85px;
   font-variant-numeric: tabular-nums;
 }
-.line input {
-  width: 92px;
+.line .amount {
+  flex: 0 0 100px;
+}
+.line :deep(input) {
   text-align: center;
 }
-.custom {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: minmax(0, 1fr);
-}
 .preview {
-  border-radius: 10px;
-  padding: 13px 15px;
-  background: color-mix(in srgb, var(--sw-cyan) 6%, var(--sw-panel));
-  border: 1px solid color-mix(in srgb, var(--sw-cyan) 22%, var(--sw-border));
-}
-.summary button {
-  margin-left: auto;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.dates {
-  margin-top: 8px;
-  color: var(--sw-muted);
-  font-size: 13px;
-  gap: 6px 16px;
-  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--sw-cyan) 5%, var(--sw-panel));
+  border-color: color-mix(in srgb, var(--sw-cyan) 22%, var(--sw-border));
 }
 .dates time {
   white-space: nowrap;
 }
-.problem {
-  color: var(--sw-rose);
+.preview :deep(code) {
+  max-width: min(300px, 42vw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-@media (max-width: 970px) {
-  .modes {
-    grid-template-columns: repeat(3, 1fr);
-  }
+@media (max-width: 640px) {
   .dates {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(149px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
   }
   .dates span {
     grid-column: 1/-1;
+  }
+  .plan-head :deep(.sw-select) {
+    flex-grow: 1;
   }
 }
 </style>

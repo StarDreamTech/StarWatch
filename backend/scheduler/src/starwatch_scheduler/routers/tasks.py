@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from pydantic import AwareDatetime
 
 from starwatch_core.constants import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
@@ -17,12 +17,13 @@ from starwatch_core.schemas import (
     ScheduleInput,
     Task,
     TaskCreate,
+    TaskNamePatch,
     TaskPatch,
     User,
 )
 from starwatch_scheduler.auth import owner_scope, require_user
 from starwatch_scheduler.config import SEARCH_MAX_LENGTH
-from starwatch_scheduler.executor import run_manual
+from starwatch_scheduler.executor import execute_task, run_manual
 from starwatch_scheduler.task_service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -60,10 +61,23 @@ async def list_tasks(
 async def create_task(
     body: TaskCreate,
     request: Request,
+    background: BackgroundTasks,
     user: Annotated[User | None, Depends(require_user)],
+    run_on_create: bool = False,
 ) -> Task:
-    """创建任务。"""
-    return redact_task(await _tasks(request).create_task(body, owner_id=owner_scope(request, user)))
+    """创建任务。可在返回创建结果后立即执行首次正式采集。"""
+    task = await _tasks(request).create_task(
+        body, owner_id=owner_scope(request, user), run_on_create=run_on_create
+    )
+    if run_on_create:
+        background.add_task(
+            execute_task,
+            task,
+            repo=request.app.state.repo,
+            fetcher=request.app.state.fetcher,
+            notifier=request.app.state.notifier,
+        )
+    return redact_task(task)
 
 
 @router.post("/schedule-preview")
@@ -114,6 +128,19 @@ async def patch_task(
         await _tasks(request).set_enabled(
             task_id, body.enabled, owner_id=owner_scope(request, user)
         )
+    )
+
+
+@router.patch("/{task_id}/name", response_model=Task)
+async def rename_task(
+    task_id: str,
+    body: TaskNamePatch,
+    request: Request,
+    user: Annotated[User | None, Depends(require_user)],
+) -> Task:
+    """只修改任务名称。"""
+    return redact_task(
+        await _tasks(request).rename_task(task_id, body.name, owner_id=owner_scope(request, user))
     )
 
 

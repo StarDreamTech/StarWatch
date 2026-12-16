@@ -11,7 +11,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from starwatch_core.bootstrap import plugin_catalog
 from starwatch_core.constants import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from starwatch_core.cron import utcnow
-from starwatch_core.schemas import Health, Notification, Page, PluginInfo, Stats, User
+from starwatch_core.schemas import (
+    Health,
+    Notification,
+    Page,
+    PluginInfo,
+    ScheduleTimezone,
+    Stats,
+    User,
+)
 from starwatch_scheduler.auth import owner_scope, require_user
 from starwatch_scheduler.documents import start_of_local_day
 from starwatch_scheduler.repository import TaskRepository
@@ -136,11 +144,12 @@ async def plugins() -> list[PluginInfo]:
 async def stats(
     request: Request,
     user: Annotated[User | None, Depends(require_user)],
+    timezone: ScheduleTimezone | None = None,
 ) -> Stats:
-    """总览计数。自然日按配置的时区计算。"""
+    """按账号显示时区统计今日运行，旧调用沿用服务配置。"""
     settings = request.app.state.settings
     return await _repo(request).stats(
-        start_of_local_day(utcnow(), settings.app_timezone),
+        start_of_local_day(utcnow(), timezone or settings.app_timezone),
         owner_id=owner_scope(request, user),
     )
 

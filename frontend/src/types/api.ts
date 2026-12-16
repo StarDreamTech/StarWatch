@@ -25,7 +25,7 @@ export interface Health {
 }
 
 export interface Schedule {
-  timezone: 'UTC' | 'UTC+08:00'
+  timezone: string
   kind: 'cron' | 'interval'
   expression: string
   interval_seconds: number | null

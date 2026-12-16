@@ -90,6 +90,11 @@ class TaskRepository(Protocol):
     async def save_task(self, task: Task) -> Task:
         """整份替换任务配置，保留调用方已经放进模型的运行状态。"""
 
+    async def rename_task(
+        self, task_id: str, name: str, updated_at: datetime, *, owner_id: str | None
+    ) -> Task | None:
+        """仅原子修改名称和更新时间，保留任务运行状态。"""
+
     async def get_task(self, task_id: str) -> Task | None:
         """按 id 读取任务。"""
 

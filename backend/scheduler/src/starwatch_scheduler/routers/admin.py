@@ -17,6 +17,7 @@ from starwatch_core.schemas import (
     Outcome,
     Page,
     RunSummary,
+    ScheduleTimezone,
     Task,
     User,
     summarize_run,
@@ -39,13 +40,14 @@ def _repo(request: Request) -> TaskRepository:
 async def admin_overview(
     request: Request,
     _admin: Annotated[User, Depends(require_admin)],
+    timezone: ScheduleTimezone | None = None,
 ) -> AdminOverview:
     """平台级总览：用户数与全站任务、运行统计。"""
     repo = _repo(request)
     settings = request.app.state.settings
     total_users, active_users, admin_users, disabled_users = await repo.count_users()
     global_stats = await repo.stats(
-        start_of_local_day(utcnow(), settings.app_timezone), owner_id=None
+        start_of_local_day(utcnow(), timezone or settings.app_timezone), owner_id=None
     )
     return AdminOverview(
         total_users=total_users,

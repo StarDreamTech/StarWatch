@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+
 from fastapi.testclient import TestClient
 
-from starwatch_core.schemas import FetchEnvelope, FetchRequest, Outcome
+from starwatch_core.schemas import FetchEnvelope, FetchRequest, Outcome, User
+from starwatch_scheduler.auth import require_admin
 from starwatch_scheduler.config import Settings
 from starwatch_scheduler.main import create_app
 from starwatch_scheduler.memory_store import MemoryRepository
@@ -100,6 +104,147 @@ def test_task_run_stores_blocked_baseline_and_change() -> None:
         assert notes.json()["total"] >= 2
         stats = client.get("/api/stats")
         assert stats.json()["page_change"] == 1
+
+
+def test_rename_preserves_task_lock_history_and_samples() -> None:
+    """名称局部更新不改采集配置、触发时间、运行锁及已保存的历史。"""
+    repo = MemoryRepository()
+    fetcher = FakeFetcher()
+    fetcher.envelopes = [_envelope(Outcome.SUCCESS, {"粉丝": ["123"]})]
+    body = {
+        **_page_task(),
+        "schedule": "0 9 * * *",
+        "schedule_timezone": "Asia/Shanghai",
+        "target_type": "json",
+        "extract_rules": [
+            {"name": "粉丝", "kind": "jsonpath", "expression": "$.count", "value_type": "integer"}
+        ],
+    }
+    with TestClient(create_app(_settings(), repo=repo, fetcher=fetcher)) as client:
+        created = client.post("/api/tasks?run_on_create=true", json=body).json()
+        task_id = created["id"]
+        path = "/api/tasks/" + task_id
+        history = client.get("/api/runs").json()
+        samples = client.get(path + "/metrics").json()
+        assert history["total"] == 1 and samples[0]["metrics"] == {"粉丝": 123}
+        assert client.portal
+        locked = client.portal.call(repo.lock_task, task_id, datetime.now(UTC))
+        assert locked and locked.lock_token
+        before = client.get(path).json()
+        renamed = client.patch(path + "/name", json={"name": "  每日粉丝数  "})
+        assert renamed.status_code == 200
+        after = renamed.json()
+        assert after == {**before, "name": "每日粉丝数", "updated_at": after["updated_at"]}
+        assert after["running"] and not after["lock_token"]
+        assert client.get(path).json() == after
+        current = client.portal.call(repo.get_task, task_id)
+        assert current and current.lock_token == locked.lock_token
+        assert client.get("/api/runs").json() == history
+        assert client.get(path + "/metrics").json() == samples
+        assert fetcher.calls == 1
+
+
+def test_rename_rejects_invalid_names_and_other_fields() -> None:
+    """改名只接受合法名称，不允许同时切换启用状态。"""
+    with TestClient(
+        create_app(_settings(), repo=MemoryRepository(), fetcher=FakeFetcher())
+    ) as client:
+        created = client.post("/api/tasks", json=_page_task()).json()
+        path = "/api/tasks/" + created["id"]
+        for body in (
+            {},
+            {"name": "　 "},
+            {"name": "星" * 81},
+            {"name": "新名称", "enabled": False},
+        ):
+            assert client.patch(path + "/name", json=body).status_code == 422
+        assert client.get(path).json() == created
+        assert client.patch(path + "/name", json={"name": "星" * 80}).status_code == 200
+        assert client.patch("/api/tasks/missing/name", json={"name": "新名称"}).status_code == 404
+
+
+def test_collect_on_create_stores_first_sample_and_preserves_interval() -> None:
+    """首次正式采集只执行一次。仅保留异常时，基线和整数仍单独保存。"""
+    fetcher = FakeFetcher()
+    fetcher.envelopes = [_envelope(Outcome.SUCCESS, {"粉丝": ["123"]})]
+    body = {
+        **_page_task(),
+        "schedule": "every 24 hours",
+        "target_type": "json",
+        "log_retention": "errors_only",
+        "extract_rules": [
+            {"name": "粉丝", "kind": "jsonpath", "expression": "$.count", "value_type": "integer"}
+        ],
+    }
+    with TestClient(create_app(_settings(), repo=MemoryRepository(), fetcher=fetcher)) as client:
+        created = client.post("/api/tasks?run_on_create=true", json=body)
+        assert created.status_code == 201
+        task = created.json()
+        assert task["running"] and task["lock_token"] is None
+        path = "/api/tasks/" + task["id"]
+        finished = client.get(path).json()
+        assert not finished["running"] and finished["last_outcome"] == "baseline"
+        due = datetime.fromisoformat(finished["next_run_at"])
+        assert due - datetime.fromisoformat(task["created_at"]) == timedelta(days=1)
+        assert finished["next_run_at"] == task["next_run_at"]
+        assert [row["metrics"] for row in client.get(path + "/metrics").json()] == [{"粉丝": 123}]
+        assert client.get("/api/runs").json()["total"] == 0
+        updated = client.put(path, json={**body, "name": "已修改"})
+        assert updated.json()["next_run_at"] == task["next_run_at"]
+        assert fetcher.calls == 1
+        fetcher.envelopes = [_envelope(Outcome.SUCCESS, {"粉丝": ["123"]})]
+        assert client.post(path + "/run").json()["outcome"] == "unchanged"
+
+
+def test_failed_first_collection_keeps_task_log_and_cron() -> None:
+    """首次采集异常也应成功创建并解锁，Cron、日志和重试可用。"""
+    fetcher = FakeFetcher()
+    fetcher.envelopes = [
+        _envelope(Outcome.BLOCKED),
+        _envelope(Outcome.SUCCESS, {"title": ["ok"]}),
+    ]
+    body = {
+        **_page_task(),
+        "schedule": "0 9 * * *",
+        "schedule_timezone": "Asia/Shanghai",
+        "log_retention": "errors_only",
+    }
+    with TestClient(create_app(_settings(), repo=MemoryRepository(), fetcher=fetcher)) as client:
+        created = client.post("/api/tasks?run_on_create=true", json=body)
+        assert created.status_code == 201 and fetcher.calls == 1
+        path = "/api/tasks/" + created.json()["id"]
+        task = client.get(path).json()
+        assert task["enabled"] and not task["running"] and task["last_outcome"] == "blocked"
+        assert task["next_run_at"] == created.json()["next_run_at"]
+        assert "T01:00:00" in task["next_run_at"]
+        assert client.get(path + "/metrics").json() == []
+        runs = client.get("/api/runs").json()
+        assert runs["total"] == 1
+        failure = client.get("/api/runs/" + runs["items"][0]["id"]).json()
+        assert failure["expires_at"] is None and failure["outcome"] == "blocked"
+        assert client.post(path + "/run").json()["outcome"] == "baseline"
+        assert client.get(path).json()["next_run_at"] == task["next_run_at"]
+
+
+def test_collect_on_create_only_for_explicit_enabled_page_tasks() -> None:
+    fetcher = FakeFetcher()
+    with TestClient(create_app(_settings(), repo=MemoryRepository(), fetcher=fetcher)) as client:
+        for override in (
+            {"enabled": False},
+            {"task_type": "api_check"},
+            {"task_type": "load_test"},
+        ):
+            invalid = client.post(
+                "/api/tasks?run_on_create=true", json={**_page_task(), **override}
+            )
+            assert invalid.status_code == 422
+        assert client.get("/api/tasks").json()["total"] == 0
+        for params in ({}, {"run_on_create": "false"}):
+            task = client.post("/api/tasks", params=params, json=_page_task()).json()
+            assert not task["running"] and task["last_run_at"] is None
+        paused = client.post("/api/tasks", json={**_page_task(), "enabled": False}).json()
+        client.patch("/api/tasks/" + paused["id"], json={"enabled": True}).raise_for_status()
+        assert fetcher.calls == 0
 
 
 def test_validation_and_unknown_plugin() -> None:
@@ -464,3 +609,43 @@ def test_preview_keeps_existing_interval_anchor() -> None:
         times = client.post(url, params={"task_id": task["id"]}, json=rule).json()
         assert times[0] == task["next_run_at"]
         assert client.post(url, params={"task_id": "missing"}, json=rule).status_code == 404
+
+
+def test_iana_preview_and_daily_stats() -> None:
+    """支持非整点偏移，拒绝未知时区。"""
+    app = create_app(_settings(), repo=MemoryRepository(), fetcher=FakeFetcher())
+    with TestClient(app) as client:
+        zone = "Asia/Kathmandu"
+        rule = {"schedule": "0 9 * * *", "schedule_timezone": zone}
+        times = client.post("/api/tasks/schedule-preview", json=rule).json()
+        assert len(times) == 3 and all("T03:15:00" in t for t in times)
+        task = client.post("/api/tasks", json={**_page_task(), **rule}).json()
+        assert task["schedule"]["timezone"] == zone
+        assert client.get("/api/stats", params={"timezone": zone}).status_code == 200
+        assert client.get("/api/stats", params={"timezone": "Invalid/Zone"}).status_code == 422
+
+
+def test_daily_stats_follow_account_midnight() -> None:
+    """北京时间刚跨天，在纽约当天仍能看到同一条运行。"""
+    fetcher = FakeFetcher()
+    fetcher.envelopes = [_envelope(Outcome.SUCCESS, {"title": ["测试"]})]
+    app = create_app(_settings(), repo=MemoryRepository(), fetcher=fetcher)
+    now = datetime(2026, 12, 15, 16, 1, tzinfo=UTC)
+    before = datetime(2026, 12, 15, 15, 59, tzinfo=UTC)
+    app.dependency_overrides[require_admin] = lambda: User(
+        id="admin", issuer="test", sub="1", is_admin=True, created_at=before, last_login_at=now
+    )
+    with (
+        TestClient(app) as client,
+        patch("starwatch_scheduler.executor.utcnow", return_value=before),
+        patch("starwatch_scheduler.routers.system.utcnow", return_value=now),
+        patch("starwatch_scheduler.routers.admin.utcnow", return_value=now),
+    ):
+        task = client.post("/api/tasks", json=_page_task()).json()
+        client.post("/api/tasks/" + task["id"] + "/run").raise_for_status()
+        for zone, count in [("Asia/Shanghai", 0), ("America/New_York", 1)]:
+            params = {"timezone": zone}
+            assert client.get("/api/stats", params=params).json()["runs_today"] == count
+            overview = client.get("/api/admin/overview", params=params)
+            overview.raise_for_status()
+            assert overview.json()["stats"]["runs_today"] == count

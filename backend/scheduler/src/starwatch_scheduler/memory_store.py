@@ -185,6 +185,18 @@ class MemoryRepository:
             self._tasks[task.id] = task
             return task
 
+    async def rename_task(
+        self, task_id: str, name: str, updated_at: datetime, *, owner_id: str | None
+    ) -> Task | None:
+        """仅原子修改名称，不覆盖同期发生的运行状态变化。"""
+        async with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None or (owner_id is not None and task.owner_id != owner_id):
+                return None
+            renamed = task.model_copy(update={"name": name, "updated_at": updated_at})
+            self._tasks[task_id] = renamed
+            return renamed
+
     async def get_task(self, task_id: str) -> Task | None:
         """读取任务。"""
         async with self._lock:

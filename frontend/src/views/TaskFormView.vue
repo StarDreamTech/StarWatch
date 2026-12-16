@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { VBtn } from 'vuetify/components/VBtn'
+import { VCheckboxBtn } from 'vuetify/components/VCheckbox'
+import { VTextField } from 'vuetify/components/VTextField'
+import { VTextarea } from 'vuetify/components/VTextarea'
 import AppSelect from '@/components/common/AppSelect.vue'
+import RequestTransport from '@/components/common/RequestTransport.vue'
 import SchedulePanel from '@/components/common/SchedulePanel.vue'
 import JsonFields from '@/components/common/JsonFields.vue'
-import MetricCharts from '@/components/common/MetricCharts.vue'
 import ShareTemplate from '@/components/common/ShareTemplate.vue'
 import {
   bilibili,
@@ -13,12 +17,13 @@ import {
   type MonitorTemplate,
 } from '@/lib/monitor'
 import type { FetchEnvelope } from '@/types/api'
-import { LayoutTemplate, Play, SlidersHorizontal } from '@lucide/vue'
+import { ArrowLeft, LayoutTemplate, Play, SlidersHorizontal } from '@lucide/vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
 import PairEditor from '@/components/common/PairEditor.vue'
-import { ApiError, api } from '@/lib/client'
+import { ApiError, api, renameTask, withQuery } from '@/lib/client'
+import { suggestedName, taskNameError } from '@/lib/taskName'
 import { takeDebugRequest } from '@/lib/debugTransfer'
 import {
   ASSERTION_KINDS,
@@ -27,7 +32,7 @@ import {
   EXTRACTOR_LABEL,
   HTTP_METHODS,
   PRESET_TAGS,
-  taskListPath,
+  taskDetailPath,
 } from '@/lib/constants'
 import { moduleById } from '@/lib/navigation'
 import {
@@ -38,9 +43,10 @@ import {
   extractorAllowed,
   payloadFromDraft,
   PRESET_RULES,
-  PROXY_SCHEMES,
+  pluginOptions,
   type TaskDraft,
 } from '@/lib/taskDraft'
+import { displayZone, zoneLabel } from '@/lib/timezone'
 import { useUiStore } from '@/stores/ui'
 import type { PluginInfo, PresetTag, Run, Task, TaskType } from '@/types/api'
 
@@ -52,21 +58,62 @@ const ui = useUiStore()
 const plugins = ref<PluginInfo[]>([])
 const loading = ref(false)
 const saving = ref(false)
+const savingName = ref(false)
 const error = ref('')
+const savedName = ref('')
+const nameError = ref('')
+const loadedId = ref('')
+let lastSuggestion = ''
+let loadVersion = 0
 const taskType = computed(() => route.meta.taskType as TaskType)
 const editingId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
 const current = computed(() => moduleById(route.meta.module))
 const draft = reactive<TaskDraft>(emptyDraft('page_change'))
 
+const ready = computed(() => !loading.value && loadedId.value === editingId.value)
+const nameChanged = computed(() => draft.name.trim() !== savedName.value)
+const invalidName = computed(() => taskNameError(draft.name))
+const canRename = computed(
+  () =>
+    editingId.value &&
+    ready.value &&
+    nameChanged.value &&
+    !invalidName.value &&
+    !saving.value &&
+    !savingName.value,
+)
+
+function suggestName(value: string) {
+  if (editingId.value) return
+  const next = suggestedName(draft.name, lastSuggestion, value)
+  if (next !== draft.name) {
+    draft.name = next
+    lastSuggestion = next
+  }
+}
+
+// Late account data can supply a default, but must never move an existing Cron.
+watch(displayZone, (zone, old) => {
+  if (!editingId.value && draft.scheduleTimezone === old) draft.scheduleTimezone = zone
+})
+
 const monitor = computed(() => taskType.value === 'page_change')
+const collectNow = ref(true)
+const runOnCreate = computed(
+  () => monitor.value && !editingId.value && draft.enabled && collectNow.value,
+)
+watch(
+  () => draft.method,
+  (method) => {
+    collectNow.value = method === 'GET' || method === 'HEAD'
+  },
+)
 const step = ref(1)
 const sample = ref<FetchEnvelope>()
 const testing = ref(false)
 const checking = ref(false)
 const template = ref<MonitorTemplate>()
 const advanced = ref(false)
-const metricNames = ref<string[]>([])
-const chartRevision = ref(0)
 const preview = ref<{ value?: string; error?: string }[]>([])
 const jsonMode = computed(() => draft.targetType === 'json' && !advanced.value)
 const canShare = computed(
@@ -164,7 +211,7 @@ async function testRequest() {
       return
     }
     draft.query[0].value = value
-    draft.name = (template.value.name + ' · ' + value).slice(0, 80)
+    suggestName(template.value.name + ' · ' + value)
   }
   const payload = payloadFromDraft('page_change', {
     ...draft,
@@ -265,7 +312,7 @@ async function go(target: number) {
       error.value = '请填写完整的目标地址'
       return
     }
-    if (!draft.name) draft.name = new URL(draft.url).hostname + ' 监控'
+    if (!template.value && !draft.name.trim()) suggestName(new URL(draft.url).hostname + ' 监控')
   }
   if (target === 3 && !(await validateFields())) {
     step.value = 2
@@ -294,17 +341,7 @@ function togglePreset(tag: PresetTag) {
   if (!draft.rules.some((rule) => rule.name === tag)) draft.rules.push({ ...preset })
 }
 
-function pluginOptions(items: PluginInfo[]) {
-  return items.map((item) => ({
-    value: item.name,
-    label: item.name + (item.implemented ? '' : '（未实现）'),
-  }))
-}
-const requesters = computed(() => plugins.value.filter((item) => item.slot === 'requester'))
-const proxies = computed(() => plugins.value.filter((item) => item.slot === 'proxy'))
 const notifiers = computed(() => plugins.value.filter((item) => item.slot === 'notifier'))
-const requesterInfo = computed(() => requesters.value.find((item) => item.name === draft.requester))
-const proxyInfo = computed(() => proxies.value.find((item) => item.name === draft.proxyProvider))
 const notifierInfo = computed(() =>
   notifiers.value.find((item) => item.name === draft.notifyProvider),
 )
@@ -314,12 +351,19 @@ function replaceDraft(next: TaskDraft) {
 }
 
 async function load() {
+  const version = ++loadVersion
+  loadedId.value = ''
+  savedName.value = ''
+  nameError.value = ''
+  savingName.value = false
+  lastSuggestion = ''
+  loading.value = false
+  collectNow.value = true
   error.value = ''
   step.value = 1
   template.value = undefined
   sample.value = undefined
   advanced.value = false
-  metricNames.value = []
   if (!editingId.value) {
     replaceDraft(emptyDraft(taskType.value))
     if (monitor.value) draft.schedule = '0 9 * * *'
@@ -331,6 +375,7 @@ async function load() {
           id === 'bilibili'
             ? bilibili
             : await api<MonitorTemplate>('/debug/templates/' + encodeURIComponent(id))
+        if (version !== loadVersion) return
         template.value = t
         draft.url = t.endpoint
         draft.requester = t.library
@@ -338,9 +383,9 @@ async function load() {
         draft.targetType = 'json'
         draft.rules = t.rules.map((r) => ({ ...r, attribute: '' }))
       } catch (e) {
-        error.value = String(e)
+        if (version === loadVersion) error.value = String(e)
       } finally {
-        loading.value = false
+        if (version === loadVersion) loading.value = false
       }
       return
     }
@@ -360,10 +405,11 @@ async function load() {
       draft.requester = imported.requester
       Object.assign(draft, requestBodyFields(request))
       draft.enabled = false
-      draft.name =
+      suggestName(
         draft.url === bilibili.endpoint && draft.query.some((r) => r.key === 'vmid')
           ? bilibili.name + ' · ' + draft.query.find((r) => r.key === 'vmid')?.value
-          : new URL(draft.url).hostname + ' 监控'
+          : new URL(draft.url).hostname + ' 监控',
+      )
       if (imported.response) {
         useSample(imported.response)
         if (imported.response.outcome === 'success') {
@@ -378,19 +424,20 @@ async function load() {
   loading.value = true
   try {
     const task = await api<Task>(`/tasks/${editingId.value}`)
+    if (version !== loadVersion) return
     if (task.task_type !== taskType.value) {
       error.value = '这条任务属于另一个模块'
       return
     }
     replaceDraft(draftFromTask(task))
+    loadedId.value = task.id
+    savedName.value = task.name
     advanced.value = draft.targetType === 'json' && draft.rules.some((r) => r.kind !== 'jsonpath')
-    metricNames.value = task.extract_rules
-      .filter((r) => r.value_type === 'integer')
-      .map((r) => r.name)
   } catch (caught) {
-    error.value = caught instanceof ApiError ? caught.message : '任务读取失败'
+    if (version === loadVersion)
+      error.value = caught instanceof ApiError ? caught.message : '任务读取失败'
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -408,8 +455,14 @@ onMounted(async () => {
   }
 })
 
+function returnToDetail(type: TaskType, id: string) {
+  const path = taskDetailPath(type, id)
+  if (router.options.history.state.back === path) return router.back()
+  return router.replace(path)
+}
+
 async function save() {
-  if (saving.value || testing.value || checking.value || loading.value) return
+  if (saving.value || savingName.value || testing.value || checking.value || !ready.value) return
   if (monitor.value && step.value !== 3) {
     await go(step.value + 1)
     return
@@ -437,16 +490,49 @@ async function save() {
           method: 'PUT',
           body: JSON.stringify(payload.body),
         })
-      : await api<Task>('/tasks', { method: 'POST', body: JSON.stringify(payload.body) })
-    ui.flash(editingId.value ? '任务已保存' : '任务已创建')
-    metricNames.value = saved.extract_rules
-      .filter((r) => r.value_type === 'integer')
-      .map((r) => r.name)
-    if (!editingId.value) await router.replace(`${taskListPath(taskType.value)}/${saved.id}`)
+      : await api<Task>(withQuery('/tasks', { run_on_create: runOnCreate.value || undefined }), {
+          method: 'POST',
+          body: JSON.stringify(payload.body),
+        })
+    ui.flash(
+      editingId.value ? '任务已保存' : saved.running ? '任务已创建，首次采集已启动' : '任务已创建',
+    )
+    savedName.value = saved.name
+    await returnToDetail(saved.task_type, saved.id)
   } catch (caught) {
     error.value = caught instanceof ApiError ? caught.message : '保存失败'
   } finally {
     saving.value = false
+  }
+}
+
+async function saveName() {
+  if (!canRename.value) return
+  const version = loadVersion
+  savingName.value = true
+  nameError.value = ''
+  try {
+    const saved = await renameTask(editingId.value, draft.name)
+    if (version !== loadVersion) return
+    draft.name = saved.name
+    savedName.value = saved.name
+    ui.flash('任务名称已保存')
+  } catch (caught) {
+    if (version === loadVersion)
+      nameError.value = caught instanceof ApiError ? caught.message : '名称保存失败，请重试'
+  } finally {
+    if (version === loadVersion) savingName.value = false
+  }
+}
+
+function nameKeydown(event: KeyboardEvent) {
+  if (event.isComposing || !editingId.value) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    void saveName()
+  } else if (event.key === 'Escape' && !savingName.value) {
+    draft.name = savedName.value
+    nameError.value = ''
   }
 }
 
@@ -465,7 +551,6 @@ async function runNow() {
   try {
     const result = await api<Run>(`/tasks/${editingId.value}/run`, { method: 'POST' })
     if (!result.log_retained) {
-      chartRevision.value++
       ui.flash(result.summary + ' · 正常运行，按设置未保存日志')
       return
     }
@@ -488,45 +573,75 @@ async function runNow() {
     :accent="current.accent"
   >
     <template #actions>
-      <RouterLink
-        v-if="monitor && !editingId && step === 1"
-        class="btn-ghost"
-        to="/pages/templates"
-      >
+      <VBtn v-if="editingId" variant="text" @click="returnToDetail(taskType, editingId)">
+        <ArrowLeft :size="15" />返回详情
+      </VBtn>
+      <VBtn v-if="monitor && !editingId && step === 1" to="/pages/templates">
         <LayoutTemplate :size="15" />{{ template ? '更换模板' : '从模板创建' }}
-      </RouterLink>
-      <RouterLink
+      </VBtn>
+      <VBtn v-if="editingId" :to="{ path: '/runs', query: { task_id: editingId } }">运行日志</VBtn>
+      <VBtn
         v-if="editingId"
-        class="btn-ghost"
-        :to="{ path: '/runs', query: { task_id: editingId } }"
-        >运行日志</RouterLink
+        type="button"
+        :disabled="saving || savingName || !ready"
+        @click="runNow"
       >
-      <button v-if="editingId" class="btn-ghost" type="button" :disabled="saving" @click="runNow">
         <Play :size="16" />
         立即运行
-      </button>
-      <button
+      </VBtn>
+      <VBtn
         v-if="!monitor"
-        class="btn-primary"
+        color="primary"
+        variant="flat"
         type="button"
-        :disabled="saving || loading"
+        :disabled="saving || savingName || !ready"
         @click="save"
       >
         {{ saving ? '保存中…' : '保存' }}
-      </button>
+      </VBtn>
     </template>
     <p v-if="error" class="banner banner-danger" role="alert">{{ error }}</p>
-    <MetricCharts
-      v-if="editingId && metricNames.length"
-      :id="editingId"
-      :key="chartRevision"
-      :names="metricNames"
-    />
-    <form v-if="!loading" class="stack workflow" novalidate @submit.prevent="save">
+    <VBtn v-if="editingId && !ready && !loading" class="self-start" @click="load">重新加载</VBtn>
+    <form v-if="ready" class="stack workflow" novalidate @submit.prevent="save">
+      <div
+        class="card flex flex-col gap-2 p-3 sm:flex-row sm:items-baseline sm:gap-4 sm:px-5 sm:py-4"
+      >
+        <label for="task-name" class="shrink-0 text-sm font-semibold">任务名称</label>
+        <div class="flex min-w-0 flex-1 items-start gap-2 sm:gap-3">
+          <VTextField
+            id="task-name"
+            v-model="draft.name"
+            aria-label="任务名称"
+            class="min-w-0 flex-1"
+            required
+            autocomplete="off"
+            :readonly="savingName || saving"
+            :error-messages="(editingId || draft.name ? invalidName : '') || nameError"
+            :placeholder="
+              monitor && !editingId && step === 1 ? '可留空，下一步自动生成名称' : '输入任务名称'
+            "
+            @keydown="nameKeydown"
+            @update:model-value="nameError = ''"
+          />
+          <VBtn
+            v-if="editingId"
+            type="button"
+            height="40"
+            color="primary"
+            :variant="nameChanged ? 'flat' : 'tonal'"
+            :disabled="!canRename"
+            :loading="savingName"
+            @click="saveName"
+            >保存名称</VBtn
+          >
+        </div>
+      </div>
       <nav v-if="monitor" class="steps" aria-label="监控步骤">
-        <button
+        <VBtn
           v-for="(label, i) in ['确认请求', '提取字段', '设置计划']"
           :key="label"
+          :variant="step === i + 1 ? 'tonal' : 'text'"
+          :color="step === i + 1 ? 'primary' : undefined"
           type="button"
           :disabled="checking || testing || saving"
           :aria-current="step === i + 1 ? 'step' : undefined"
@@ -534,7 +649,7 @@ async function runNow() {
         >
           <b>{{ i + 1 }}</b
           >{{ label }}
-        </button>
+        </VBtn>
       </nav>
       <nav v-else class="workflow-nav" aria-label="任务配置步骤">
         <a href="#schedule">调度</a>
@@ -556,17 +671,26 @@ async function runNow() {
           >
         </div>
       </section>
-      <SchedulePanel v-if="!monitor || step === 3" :draft="draft" :monitor="monitor" />
+      <SchedulePanel v-if="!monitor || step === 3" :draft="draft" :monitor="monitor">
+        <VCheckboxBtn
+          v-if="monitor && !editingId"
+          v-model="collectNow"
+          label="创建后立即采集一次"
+        />
+      </SchedulePanel>
 
       <section v-if="monitor && step === 1 && template" class="card form-card">
         <h2>{{ template.name }}</h2>
         <p class="hint">
-          GET {{ template.endpoint }} · 默认每天 09:00（北京时间） ·
+          GET {{ template.endpoint }} · 默认每天 09:00 · {{ zoneLabel(draft.scheduleTimezone) }} ·
           {{ template.rules.map((r) => r.name).join('、') }}
         </p>
         <label class="field"
           >{{ template.label
-          }}<input v-model="draft.query[0].value" :placeholder="'输入' + template.label" required
+          }}<VTextField
+            v-model="draft.query[0].value"
+            :placeholder="'输入' + template.label"
+            required
         /></label>
         <p class="hint">
           只会将填写的值作为 {{ template.parameter }} 发送至上面的地址，保存前不会创建任务。
@@ -581,14 +705,14 @@ async function runNow() {
         <div class="grid-2">
           <label class="field">
             方法
-            <AppSelect v-model="draft.method" :options="HTTP_METHODS" />
+            <AppSelect v-model="draft.method" aria-label="请求方法" :options="HTTP_METHODS" />
           </label>
           <label class="field"
-            >超时（秒）<input v-model="draft.timeoutSeconds" inputmode="decimal"
+            >超时（秒）<VTextField v-model="draft.timeoutSeconds" inputmode="decimal"
           /></label>
         </div>
         <label class="field"
-          >地址<input
+          >地址<VTextField
             v-model="draft.url"
             type="url"
             placeholder="https://example.com"
@@ -604,12 +728,10 @@ async function runNow() {
             add-label="添加查询参数"
           />
         </details>
-        <label class="check"
-          ><input v-model="draft.followRedirects" type="checkbox" /><span>跟随重定向</span></label
-        >
-        <label class="check"
-          ><input v-model="draft.verifyTls" type="checkbox" /><span>校验 TLS 证书</span></label
-        >
+        <div class="flex flex-wrap gap-x-5">
+          <VCheckboxBtn v-model="draft.followRedirects" label="跟随重定向" />
+          <VCheckboxBtn v-model="draft.verifyTls" label="校验 TLS 证书" />
+        </div>
         <details class="details">
           <summary>请求头与 Cookie</summary>
           <div class="stack" style="margin-top: 12px">
@@ -632,6 +754,7 @@ async function runNow() {
           正文
           <AppSelect
             v-model="draft.bodyMode"
+            aria-label="请求正文类型"
             :options="[
               { value: 'none', label: '无' },
               { value: 'json', label: 'JSON' },
@@ -641,7 +764,7 @@ async function runNow() {
           />
         </label>
         <label v-if="draft.bodyMode === 'json'" class="field"
-          >JSON<textarea v-model="draft.jsonText" />
+          >JSON<VTextarea v-model="draft.jsonText" />
         </label>
         <PairEditor
           v-else-if="draft.bodyMode === 'form'"
@@ -651,93 +774,21 @@ async function runNow() {
           add-label="添加字段"
         />
         <label v-else-if="draft.bodyMode === 'raw'" class="field"
-          >原文<textarea v-model="draft.rawBody" />
+          >原文<VTextarea v-model="draft.rawBody" />
         </label>
       </section>
 
-      <details
+      <RequestTransport
         v-if="!monitor || (step === 1 && !template)"
-        :open="!monitor"
-        class="card form-card workflow-step"
-      >
-        <summary>请求器与代理 · {{ draft.requester }} / {{ draft.proxyProvider }}</summary>
-        <div class="grid-2">
-          <label class="field">
-            请求器
-            <AppSelect v-model="draft.requester" :options="pluginOptions(requesters)" />
-          </label>
-          <label class="field">
-            代理
-            <AppSelect v-model="draft.proxyProvider" :options="pluginOptions(proxies)" />
-          </label>
-        </div>
-        <p v-if="requesterInfo" class="hint">{{ requesterInfo.description }}</p>
-        <p v-if="proxyInfo" class="hint">{{ proxyInfo.description }}</p>
-        <template v-if="draft.proxyProvider === 'static'">
-          <label class="field">
-            填写方式
-            <AppSelect
-              v-model="draft.proxyInputMode"
-              :options="[
-                { value: 'fields', label: '协议、服务器和端口' },
-                { value: 'url', label: 'URL' },
-              ]"
-            />
-          </label>
-          <template v-if="draft.proxyInputMode === 'fields'">
-            <div class="grid-2">
-              <label class="field">
-                协议
-                <AppSelect v-model="draft.proxyScheme" :options="PROXY_SCHEMES" />
-              </label>
-              <label class="field">
-                端口
-                <input v-model="draft.proxyPort" inputmode="numeric" placeholder="1080" />
-              </label>
-            </div>
-            <label class="field">
-              服务器
-              <input v-model="draft.proxyServer" placeholder="127.0.0.1" autocomplete="off" />
-            </label>
-            <div class="grid-2">
-              <label class="field">
-                用户名
-                <input v-model="draft.proxyUsername" autocomplete="off" />
-              </label>
-              <label class="field">
-                密码
-                <input v-model="draft.proxyPassword" type="password" autocomplete="new-password" />
-              </label>
-            </div>
-            <p class="hint">
-              协议为 http、https、socks5 或 socks5h。socks5 在本机解析域名，socks5h
-              由代理服务器解析。用户名和密码可以留空。
-            </p>
-          </template>
-          <label v-else class="field">
-            代理 URL
-            <input v-model="draft.proxyUrl" placeholder="socks5://127.0.0.1:1080" />
-          </label>
-        </template>
-        <label v-else-if="draft.proxyProvider === 'rotating'" class="field">
-          代理列表，每行一个
-          <textarea v-model="draft.proxyUrls" placeholder="socks5://127.0.0.1:1080" />
-          <span>每行一个 http、https、socks5 或 socks5h URL。</span>
-        </label>
-        <label v-else-if="draft.proxyProvider === 'pool_api'" class="field"
-          >代理池地址<input v-model="draft.proxyEndpoint" placeholder="http://pool.internal/lease"
-        /></label>
-      </details>
+        :draft="draft"
+        :plugins="plugins"
+        :expanded="!monitor"
+      />
       <section v-if="monitor && step < 3" class="card form-card">
         <div class="toolbar">
-          <button
-            type="button"
-            class="btn-ghost"
-            :disabled="testing || checking"
-            @click="testRequest"
-          >
+          <VBtn type="button" :disabled="testing || checking" @click="testRequest">
             {{ testing ? '请求中…' : sample ? '重新试跑' : template ? '试跑并提取' : '试跑请求' }}
-          </button>
+          </VBtn>
           <span v-if="sample" class="hint"
             >{{ sample.requester }} · HTTP {{ sample.status_code ?? '—' }} ·
             {{ sample.latency_ms }} ms {{ sample.body_truncated ? ' · 正文已截断' : '' }}</span
@@ -759,6 +810,7 @@ async function runNow() {
             响应类型
             <AppSelect
               v-model="draft.targetType"
+              aria-label="响应类型"
               :options="[
                 { value: 'auto', label: '自动 / 混合提取' },
                 { value: 'html', label: 'HTML 网页' },
@@ -768,16 +820,15 @@ async function runNow() {
               @change="changeType"
             />
           </label>
-          <button
+          <VBtn
             v-if="monitor && draft.targetType === 'json'"
             type="button"
-            class="btn-ghost"
             :disabled="draft.rules.some((r) => r.kind !== 'jsonpath')"
             :aria-pressed="advanced"
             @click="advanced = !advanced"
           >
             <SlidersHorizontal :size="14" />{{ advanced ? '返回字段选择' : '高级提取' }}
-          </button>
+          </VBtn>
         </div>
         <p v-if="!monitor && draft.targetType === 'json'" class="hint">
           检查响应是否为合法 JSON，可用 JSONPath 选择整个响应或指定字段。
@@ -805,34 +856,29 @@ async function runNow() {
             }}。模型清洗可选，没有配置清洗地址时会失败。
           </p>
           <div class="tag-row" role="group" aria-label="预设标签">
-            <button
+            <VBtn
               v-for="tag in PRESET_TAGS.filter((tag) =>
                 extractorAllowed(draft.targetType, PRESET_RULES[tag].kind),
               )"
               :key="tag"
-              class="btn-ghost"
               type="button"
               :aria-pressed="draft.tags.includes(tag)"
               @click="togglePreset(tag)"
             >
               {{ tag }}
-            </button>
+            </VBtn>
           </div>
           <p v-if="draft.rules.some((rule) => rule.kind === 'markdown')" class="hint">
             Markdown 使用 CSS 元素选择器，图片保留为 ![描述](图片地址)，链接保留为 [文字](地址)。
             相对地址会根据实际页面地址补全。
           </p>
-          <button
-            class="btn-ghost"
-            type="button"
-            @click="draft.rules = [defaultRule(draft.targetType)]"
-          >
+          <VBtn type="button" @click="draft.rules = [defaultRule(draft.targetType)]">
             使用整个{{
               draft.targetType === 'json' ? ' JSON' : draft.targetType === 'text' ? '正文' : '页面'
             }}的常用规则
-          </button>
+          </VBtn>
           <div v-for="(rule, index) in draft.rules" :key="index" class="rule-grid">
-            <input v-model="rule.name" placeholder="字段名" aria-label="字段名" />
+            <VTextField v-model="rule.name" placeholder="字段名" aria-label="字段名" />
             <AppSelect
               v-model="rule.kind"
               aria-label="提取方式"
@@ -844,12 +890,12 @@ async function runNow() {
               "
               @change="rule.attribute = ''"
             />
-            <input
+            <VTextField
               v-model="rule.expression"
               :placeholder="expressionPlaceholder(rule.kind)"
               aria-label="表达式"
             />
-            <input
+            <VTextField
               v-model="rule.attribute"
               :disabled="NO_ATTRIBUTE.has(rule.kind)"
               :placeholder="NO_ATTRIBUTE.has(rule.kind) ? '不使用属性' : '属性，可空'"
@@ -864,33 +910,25 @@ async function runNow() {
                 { value: 'integer', label: '整数' },
               ]"
             />
-            <button class="btn-ghost" type="button" @click="draft.rules.splice(index, 1)">
-              删除
-            </button>
+            <VBtn type="button" @click="draft.rules.splice(index, 1)"> 删除 </VBtn>
           </div>
-          <button
-            class="btn-ghost"
+          <VBtn
             type="button"
             @click="draft.rules.push({ ...defaultRule(draft.targetType), name: '' })"
           >
             添加字段
-          </button>
+          </VBtn>
         </template>
       </section>
       <ShareTemplate v-if="monitor && step === 3 && canShare" :draft="draft" />
       <details v-if="monitor && step === 3" id="compare" class="card form-card workflow-step">
         <summary>版本对比 · {{ draft.compareEnabled ? '已开启' : '已关闭' }}</summary>
-        <label class="check">
-          <input v-model="draft.compareEnabled" type="checkbox" />
-          <span>与上一份成功快照自动对比</span>
-        </label>
+        <VCheckboxBtn v-model="draft.compareEnabled" label="与上一份成功快照自动对比" />
         <p class="hint">
           自动对比沿用最近一次成功快照。运行详情里可以对比仍保留的历史版本。
           新增为绿色，删除为红色，修改为黄色。
         </p>
-        <RouterLink v-if="editingId" class="btn-ghost" :to="`/runs?task_id=${editingId}`"
-          >查看历史版本</RouterLink
-        >
+        <VBtn v-if="editingId" :to="`/runs?task_id=${editingId}`">查看历史版本</VBtn>
       </details>
 
       <section v-if="taskType === 'api_check'" id="assertions" class="card form-card workflow-step">
@@ -900,35 +938,33 @@ async function runNow() {
         </p>
         <div v-for="(item, index) in draft.assertions" :key="index" class="rule-grid">
           <AppSelect v-model="item.kind" aria-label="断言类型" :options="ASSERTION_KINDS" />
-          <input v-model="item.expected" placeholder="期望值" aria-label="期望值" />
-          <input v-model="item.path" placeholder="path，状态码可空" aria-label="path" />
-          <button class="btn-ghost" type="button" @click="draft.assertions.splice(index, 1)">
-            删除
-          </button>
+          <VTextField v-model="item.expected" placeholder="期望值" aria-label="期望值" />
+          <VTextField v-model="item.path" placeholder="path，状态码可空" aria-label="path" />
+          <VBtn type="button" @click="draft.assertions.splice(index, 1)"> 删除 </VBtn>
         </div>
-        <button
-          class="btn-ghost"
+        <VBtn
+          class="self-start"
           type="button"
           @click="draft.assertions.push({ kind: 'status', expected: '200', path: '' })"
         >
           添加断言
-        </button>
+        </VBtn>
       </section>
 
       <section v-if="taskType === 'load_test'" id="load" class="card form-card workflow-step">
         <h2>压测参数</h2>
         <div class="grid-2">
           <label class="field"
-            >并发（1–50）<input v-model="draft.concurrency" inputmode="numeric"
+            >并发（1–50）<VTextField v-model="draft.concurrency" inputmode="numeric"
           /></label>
           <label class="field"
-            >QPS，可空（≤100）<input v-model="draft.qps" inputmode="decimal"
+            >QPS，可空（≤100）<VTextField v-model="draft.qps" inputmode="decimal"
           /></label>
           <label class="field"
-            >持续秒数，可空（≤60）<input v-model="draft.durationSeconds" inputmode="decimal"
+            >持续秒数，可空（≤60）<VTextField v-model="draft.durationSeconds" inputmode="decimal"
           /></label>
           <label class="field"
-            >请求次数，可空（≤200）<input v-model="draft.requestCount" inputmode="numeric"
+            >请求次数，可空（≤200）<VTextField v-model="draft.requestCount" inputmode="numeric"
           /></label>
         </div>
         <p class="hint">
@@ -952,48 +988,49 @@ async function runNow() {
               : '已关闭'
           }}
         </summary>
-        <label class="check">
-          <input v-model="draft.notifyEnabled" type="checkbox" />
-          <span>启用站内与外部通知</span>
-        </label>
+        <VCheckboxBtn v-model="draft.notifyEnabled" label="启用站内与外部通知" />
         <div v-if="draft.notifyEnabled" class="stack">
           <label class="field">
             外部通道
-            <AppSelect v-model="draft.notifyProvider" :options="pluginOptions(notifiers)" />
+            <AppSelect
+              v-model="draft.notifyProvider"
+              aria-label="通知方式"
+              :options="pluginOptions(notifiers)"
+            />
           </label>
           <p v-if="notifierInfo" class="hint">{{ notifierInfo.description }} 站内通知仍会写入。</p>
           <label v-if="draft.notifyProvider === 'webhook'" class="field"
-            >Webhook URL<input v-model="draft.webhookUrl" type="url"
+            >Webhook URL<VTextField v-model="draft.webhookUrl" type="url"
           /></label>
           <div class="toolbar">
-            <label class="check"
-              ><input v-model="draft.notifyOn.change" type="checkbox" /><span>变化</span></label
-            >
-            <label class="check"
-              ><input v-model="draft.notifyOn.failure" type="checkbox" /><span>失败</span></label
-            >
-            <label class="check"
-              ><input v-model="draft.notifyOn.block" type="checkbox" /><span>拦截</span></label
-            >
+            <VCheckboxBtn v-model="draft.notifyOn.change" label="变化" />
+            <VCheckboxBtn v-model="draft.notifyOn.failure" label="失败" />
+            <VCheckboxBtn v-model="draft.notifyOn.block" label="拦截" />
           </div>
         </div>
       </details>
       <div v-if="monitor" class="toolbar steps-footer">
-        <button
+        <VBtn
           v-if="step > 1"
           type="button"
-          class="btn-ghost"
           :disabled="saving || testing || checking"
           @click="go(step - 1)"
         >
           上一步
-        </button>
+        </VBtn>
         <span v-if="step === 3 && !draft.enabled" class="hint">当前只保存，启用后才会定时运行</span>
-        <button
+        <span v-else-if="step === 3 && runOnCreate" class="hint"
+          >保存后会重新发起一次请求，之后按计划运行</span
+        >
+        <span v-else-if="step === 3 && !editingId" class="hint"
+          >首次采集将在下次定时运行时执行</span
+        >
+        <VBtn
           v-if="step !== 1 || !template"
-          class="btn-primary"
+          color="primary"
+          variant="flat"
           type="submit"
-          :disabled="saving || testing || checking"
+          :disabled="saving || savingName || testing || checking"
         >
           {{
             step === 1
@@ -1002,11 +1039,13 @@ async function runNow() {
                 ? '下一步 · 设置计划'
                 : saving
                   ? '保存中…'
-                  : draft.enabled
-                    ? '保存并启用'
-                    : '仅保存任务'
+                  : runOnCreate
+                    ? '保存并立即采集'
+                    : draft.enabled
+                      ? '保存并启用'
+                      : '仅保存任务'
           }}
-        </button>
+        </VBtn>
       </div>
     </form>
   </ModulePageShell>
@@ -1034,11 +1073,8 @@ async function runNow() {
 .response-kind :deep(.sw-select) {
   width: 190px;
 }
-.workflow-step .btn-ghost {
+.workflow-step > .v-btn {
   align-self: flex-start;
-}
-#request :deep(.stack > .btn-ghost) {
-  align-self: start;
 }
 @media (max-width: 640px) {
   .workflow .form-card {
@@ -1058,15 +1094,10 @@ async function runNow() {
   background: var(--sw-panel);
   border-radius: 12px;
 }
-.steps button {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  color: var(--sw-muted);
-  border-radius: 8px;
-  padding: 8px 2px;
+.steps .v-btn {
+  min-width: 0;
+  height: 42px;
+  padding-inline: 4px;
 }
 .steps b {
   display: grid;
@@ -1077,18 +1108,19 @@ async function runNow() {
   background: var(--sw-canvas);
   font-size: 12px;
 }
-.steps [aria-current] {
-  background: color-mix(in srgb, var(--sw-cyan) 12%, transparent);
-  color: var(--sw-ink);
-}
 .steps [aria-current] b {
   background: var(--sw-button-gradient);
   color: white;
 }
 .steps-footer {
-  padding-right: 62px;
   padding-bottom: 12px;
   justify-content: flex-end;
+}
+@media (min-width: 768px) {
+  .steps-footer {
+    /* Keep the submit action clear of the shared floating support button. */
+    padding-inline-end: 60px;
+  }
 }
 summary {
   cursor: pointer;
@@ -1111,7 +1143,10 @@ details[open] > summary {
   }
 }
 @media (max-width: 640px) {
-  .steps button {
+  .steps .v-btn {
+    height: 60px;
+  }
+  .steps :deep(.v-btn__content) {
     flex-direction: column;
     font-size: 12px;
   }

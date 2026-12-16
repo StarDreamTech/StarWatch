@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
+import { bindAccountZone } from '@/lib/timezone'
+
+onUnmounted(bindAccountZone())
 
 // Both shared scripts expect the navigation and the account slot to already exist.
 onMounted(() => {
-  for (const path of ['nav/sdt-theme.js?v=20261214', 'js/auth.js?v=27']) {
+  for (const path of ['nav/sdt-theme.js?v=20261214', 'js/auth.js?v=28']) {
     const src = 'https://stardreamfly.com/' + path
     if (document.querySelector('script[src="' + src + '"]')) continue
     const script = document.createElement('script')

@@ -1,3 +1,5 @@
+import { taskNameError } from './taskName'
+import { displayZone } from './timezone'
 import { splitAddress, withParams, requestBodyFields, encodedForm } from './monitor'
 import type {
   AssertionKind,
@@ -8,6 +10,7 @@ import type {
   PresetTag,
   LoadSpec,
   NotifyCategory,
+  PluginInfo,
   ProxyConfig,
   RequestSpec,
   Task,
@@ -15,6 +18,13 @@ import type {
   TaskType,
   TargetType,
 } from '@/types/api'
+
+export function pluginOptions(items: PluginInfo[]) {
+  return items.map((item) => ({
+    value: item.name,
+    label: item.name + (item.implemented ? '' : '（未实现）'),
+  }))
+}
 
 export interface Pair {
   key: string
@@ -117,7 +127,7 @@ export function emptyDraft(taskType: TaskType): TaskDraft {
     name: '',
     description: '',
     enabled: true,
-    scheduleTimezone: 'UTC+08:00',
+    scheduleTimezone: displayZone.value,
     schedule: taskType === 'load_test' ? '0 * * * *' : 'every 5 minutes',
     targetType: taskType === 'page_change' ? 'html' : 'auto',
     compareEnabled: true,
@@ -256,7 +266,8 @@ function optionalNumber(text: string, label: string, max: number): number | null
 
 export function payloadFromDraft(taskType: TaskType, draft: TaskDraft): DraftResult {
   const name = draft.name.trim()
-  if (!name) return { ok: false, message: '请填写任务名称' }
+  const invalidName = taskNameError(name)
+  if (invalidName) return { ok: false, message: invalidName }
   const schedule = draft.schedule.trim()
   if (!schedule) return { ok: false, message: '请填写调度表达式' }
   const url = draft.url.trim()

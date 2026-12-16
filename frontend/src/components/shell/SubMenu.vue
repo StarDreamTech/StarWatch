@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VBtn } from 'vuetify/components/VBtn'
 import { PanelLeftClose } from '@lucide/vue'
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -18,10 +19,15 @@ const current = computed(() => moduleById(route.meta.module))
     :data-accent="current.accent"
   >
     <div class="submenu-inner">
-      <button class="collapse-btn" type="button" @click="ui.submenuCollapsed = true">
+      <VBtn
+        class="mx-3 mb-2 justify-start text-muted"
+        variant="text"
+        type="button"
+        @click="ui.submenuCollapsed = true"
+      >
         <PanelLeftClose :size="16" />
         收起
-      </button>
+      </VBtn>
       <RouterLink
         v-for="child in current.children"
         :key="child.to"

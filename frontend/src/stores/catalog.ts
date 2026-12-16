@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import { api } from '@/lib/client'
+import { ref, watch } from 'vue'
+import { displayZone } from '@/lib/timezone'
+import { api, withQuery } from '@/lib/client'
 import type { ModuleId } from '@/lib/navigation'
 import type { Stats } from '@/types/api'
 
@@ -9,11 +10,15 @@ export const useCatalogStore = defineStore('catalog', () => {
 
   async function refresh() {
     try {
-      stats.value = await api<Stats>('/stats')
+      const timezone = displayZone.value
+      const result = await api<Stats>(withQuery('/stats', { timezone }))
+      if (timezone === displayZone.value) stats.value = result
     } catch {
       return
     }
   }
+
+  watch(displayZone, refresh)
 
   function count(moduleId: ModuleId): number {
     const current = stats.value

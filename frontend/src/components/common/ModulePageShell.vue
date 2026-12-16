@@ -20,7 +20,7 @@ defineProps<{
           <p>{{ description }}</p>
         </div>
       </div>
-      <div class="page-actions">
+      <div class="flex flex-wrap items-center gap-2">
         <slot name="actions" />
       </div>
     </header>

@@ -28,7 +28,9 @@ def redact_task(task: Task) -> Task:
     redacted_proxy = task.proxy.model_copy(
         update={"params": _redact_proxy_params(task.proxy.params)}
     )
-    return task.model_copy(update={"request": redacted_request, "proxy": redacted_proxy})
+    return task.model_copy(
+        update={"request": redacted_request, "proxy": redacted_proxy, "lock_token": None}
+    )
 
 
 def merge_preserved_secrets(existing: Task, incoming: TaskCreate) -> TaskCreate:

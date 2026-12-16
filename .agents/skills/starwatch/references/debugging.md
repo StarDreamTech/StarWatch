@@ -1,6 +1,6 @@
 # 请求调试台与分步监控
 
-前端采用 Vue 3、TypeScript、Pinia、Vue Router、Tailwind CSS 4、Reka UI 和 Vite，后端使用 FastAPI 与 MongoDB。 `[2026-12-15 | Codex | GPT-6]`
+前端采用 Vue 3、TypeScript、Pinia、Vue Router、Vuetify 4、Tailwind CSS 4 和 Vite，后端使用 FastAPI 与 MongoDB。 `[2026-12-15 | Codex | GPT-6]`
 
 ## 已实现
 
@@ -10,23 +10,37 @@
 - 调度器新增 `/api/debug/import`、`/run`、`/code`，试跑沿用已有 FetchClient→抓取器链路，不创建任务或运行记录。最多三个不同库，各一次；调试并发槽位为 3；单请求配置超时最多 30 秒，正文预览最多 200000 字符、链接最多 1000 条。HTTP 成功仍需要用户核对内容。源码：`backend/scheduler/src/starwatch_scheduler/routers/debug.py`。
 - 试跑时按用户、请求和所选库在 MongoDB 的 `saved_requests` 去重。仅保存过滤过常见凭据的配置。历史可分页恢复、删除，恢复不会自动发送。`backend/scheduler/src/starwatch_scheduler/saved_requests.py`、`routers/debug.py` 和 `frontend/src/components/common/SavedRequests.vue` 负责这条流程。 `[2026-12-14 | Codex | GPT-6]`
 - `frontend/src/views/TaskFormView.vue` 将内容监控拆分为确认请求、提取字段、设置计划。`lib/debugTransfer.ts` 在内存传递请求与试跑样本。调试台转入默认停用调度。`lib/monitor.ts` 统一解析 Params 和请求体。`JsonFields.vue` 配合 `POST /api/debug/preview` 预览 JSONPath，和采集共用整数校验。 `[2026-12-14 | Codex | GPT-6]`
-- `ExtractRule.value_type` 默认 text。integer 要求单个 JavaScript 安全整数。成功采集的整数和采集时间独立写入无 TTL 的 `metric_samples`，包含未变化样本。`mongo_store.py` 在升级时按运行 ID 幂等补入现存 `Run.metrics`，完成后记录 `schema_migrations.metric_samples_v1`。曲线保留全部样本。`MetricCharts.vue` 和 `lib/metricSeries.ts` 按本地日历计算近 1 个月、近 3 个月、近 1 年或全部，调用 `GET /api/tasks/{task_id}/metrics`，用带时区的 `since`、`until` 限定时间，按 `limit` 和 `offset` 分页读取。 `[2026-12-14 | Codex | GPT-6]`
-- `/pages/templates`（`TemplatesView.vue`、`SavedRequests.vue`）区分内置与个人分享模板。调试台和内容监控均有入口。`/pages/new?template=bilibili` 接收 UID，预置粉丝数和关注数两个整数，新任务默认每天北京时间 09:00。`ShareTemplate.vue` 只分享公开 HTTPS GET 端点、一个输入参数名、显示名、请求库和 JSONPath 规则。所有者可撤销链接。 `[2026-12-15 | Codex | GPT-6]`
-- `AppSelect.vue` 统一下拉框，Reka UI 弹层通过 Portal 渲染，外层样式使用带 sw 前缀的全局类。`AppSwitch.vue` 复用开关。`TaskListView.vue` 采用响应式卡片和当前页排序，支持查看日志、趋势、编辑、运行及删除确认。 `[2026-12-15 | Codex | GPT-6]`
+- `ExtractRule.value_type` 默认 text。integer 要求单个 JavaScript 安全整数。成功采集的整数和采集时间独立写入无 TTL 的 `metric_samples`，包含未变化样本。`mongo_store.py` 在升级时按运行 ID 幂等补入现存 `Run.metrics`，完成后记录 `schema_migrations.metric_samples_v1`。曲线保留全部样本。`MetricCharts.vue` 和 `lib/metricSeries.ts` 按账号时区的日历计算近 1 个月、近 3 个月、近 1 年或全部，调用 `GET /api/tasks/{task_id}/metrics`，用带时区的 `since`、`until` 限定时间，按 `limit` 和 `offset` 分页读取。 `[2026-12-15 | Codex | GPT-6]`
+- `/pages/templates`（`TemplatesView.vue`、`SavedRequests.vue`）区分内置与个人分享模板。调试台和内容监控均有入口。`/pages/new?template=bilibili` 接收 UID，预置粉丝数和关注数两个整数，新任务默认按主站账号时区每天 09:00 运行，缺省为北京时间。`ShareTemplate.vue` 只分享公开 HTTPS GET 端点、一个输入参数名、显示名、请求库和 JSONPath 规则。所有者可撤销链接。 `[2026-12-15 | Codex | GPT-6]`
+- `frontend/src/main.ts` 安装 Vuetify 并跟随 Pinia 主题。中文、图标、明暗配色和控件默认值在 `lib/vuetify.ts`。全局样式入口 `styles/theme.css` 只引入 `vuetify/styles/core`，按层排列 Vuetify、`styles/controls.css` 和 Tailwind 工具类。下拉弹层用全局 `.sw-options` 设置样式。 `[2026-12-15 | Codex | GPT-6]`
+- `AppSelect.vue` 基于 VSelect，保留空字符串筛选、禁用选项与 change 事件。任务开关使用 VSwitch，`ConfirmDialog.vue` 使用 VDialog。`SchedulePanel.vue` 的 VRadio 放在网格中要重置 `grid-area: auto`，否则会重叠。`TaskListView.vue` 采用响应式卡片和当前页排序，支持查看日志、趋势、编辑、运行及删除确认。 `[2026-12-15 | Codex | GPT-6]`
+
+## 监控总览与运行动态
+
+- 列表和趋势页的名称旁有铅笔按钮，使用 `components/common/TaskRename.vue` 选中原名。编辑页 `TaskFormView.vue` 在步骤上方显示名称，可按 Enter 或「保存名称」单独保存，Esc 撤销。模板试跑保留手填名称。`PATCH /api/tasks/{task_id}/name` 仅接受去除首尾空白后 1 至 80 字的名称，按任务与所有者原子更新名称及更新时间。既有日志保留运行时名称，未提交的请求、计划等草稿独立于该操作。 [2026-12-15 | Codex | GPT-6]
+- `frontend/src/router/index.ts` 为内容监控、接口探活和压力测试区分 `/:id` 详情、`/:id/edit` 编辑、`/new` 新建。列表「趋势」、总览「完整曲线」和运行详情「查看数值趋势」使用 `lib/constants.ts` 的 `taskDetailPath`。详情页 `TaskDetailView.vue` 以整数指标分图展示，明细折叠、每页 50 条，无整数时显示运行动态。编辑配置单独进入 `TaskFormView.vue`。 `[2026-12-15 | Codex | GPT-6]`
+- `frontend/src/views/OverviewView.vue` 支持按任务类型筛选，每页 6 项，窄屏用 Vuetify 选择器切换任务。打开日志或完整曲线后，浏览器返回时从当前历史条目恢复筛选、页码和任务。`TaskListView.vue` 同时只展开一个任务的「运行动态」。`components/common/TaskStatus.vue` 根据运行中、启停和最近结果展示当前状态。 `[2026-12-15 | Codex | GPT-6]`
+- `components/common/TaskActivity.vue` 和 `lib/activity.ts` 将最近保存的最多 36 条日志从旧到新排列，按正常、变化、异常分组，缺失耗时跳过。仅保留异常时，最后一条日志可能早于最后一次运行，不能据此推算在线率。整数趋势单独查最近 36 个样本，与完整曲线共用 `TrendPlot.vue`，展示窗口不影响存储。 `[2026-12-15 | Codex | GPT-6]`
 
 ## 运行计划
 
+- 新建并启用的内容监控可勾选「创建后立即采集一次」。`TaskFormView.vue` 对 GET、HEAD 默认勾选，其他方法默认关闭。调试台转入默认停用调度。仅保存、编辑、启停、接口探活和压测不会触发首次采集。 `[2026-12-15 | Codex | GPT-6]`
+- `POST /api/tasks?run_on_create=true` 由 `task_service.py` 在写入任务时加锁并保留原 `next_run_at`，`routers/tasks.py` 通过 FastAPI BackgroundTasks 调用 `executor.execute_task`，沿用正式采集、日志、快照与解锁流程。参数默认关闭。运行中的 `last_run_at` 代表加锁时刻，详情页在运行期间约每 1.2 秒检查状态，`MetricCharts.vue` 等任务结束后刷新样本。 `[2026-12-15 | Codex | GPT-6]`
 - `ScheduleEditor.vue` 和 `lib/schedule.ts` 支持固定间隔、每小时、每日、每周多选、每月和手写五段 Cron。复杂表达式通过 cronstrue 显示中文说明。`POST /api/tasks/schedule-preview` 仅计算三次运行时间。编辑已有任务时传 task_id，后端校验所有权并沿用保存任务的起算逻辑。 `[2026-12-15 | Codex | GPT-6]`
-- `starwatch_core/schemas.py` 和 `cron.py` 使用 `schedule_timezone` 入参，持久化为 `schedule.timezone`。支持 UTC 和 UTC+08:00，旧数据缺省 UTC。新建网页端任务默认北京时间，固定间隔只改变显示时区。调度和预览按选定时区解析 Cron，存储返回 UTC 时间。`task_service.py` 在旧客户端更新未传时区时保留已有时区。 `[2026-12-15 | Codex | GPT-6]`
+- `starwatch_core/schemas.py` 和 `cron.py` 使用 `schedule_timezone` 入参，持久化为 `schedule.timezone`。支持 IANA 时区、UTC 和 UTC+08:00，旧数据缺省 UTC。Cron 按运行时区调度，保留夏令时规则，固定间隔按实际秒数推进，存储与返回使用 UTC。`task_service.py` 在旧客户端更新未传时区时保留已有时区。 `[2026-12-15 | Codex | GPT-6]`
+- `FamilyBar.vue` 和 `lib/timezone.ts` 读取 `window.StarDreamAuth.timezone` 并监听 `sdt:timezone-changed`。主站首次登录时保存浏览器时区，星哨缺省使用 Asia/Shanghai。显示偏好控制新任务默认时区、下次运行、预览、日志日期、曲线与今日统计。编辑已有任务不会因账号偏好变动修改执行时区。`/api/stats` 和 `/api/admin/overview` 的可选 `timezone` 按当地自然日统计，缺省沿用服务配置。 `[2026-12-15 | Codex | GPT-6]`
 
 ## 日志留存与删除
 
 - `SchedulePanel.vue` 绑定任务 `log_retention`，默认 `forever`。`executor.py` 为 `30d` 的正常运行设置到期时间，`errors_only` 跳过正常运行日志写入。异常和部分失败的压测保留。曲线样本与最后一次成功对比快照独立写入。修改设置只影响新运行。 `[2026-12-15 | Codex | GPT-6]`
-- `RunListView.vue` 支持任务名、结果和本地日期区间，时间范围为左闭右开。`POST /api/runs/delete` 要求非空 ID 列表和显式确认，数据库按所有者和 ID 删除。通知在读取时检查相应运行是否仍在。EgoLite 已验证筛选、取消和确认删除两条临时日志。 `[2026-12-15 | Codex | GPT-6]`
+- `RunListView.vue` 使用 VDataTable 展示日志，支持任务名、结果和账号时区日期区间。VDateInput 的选择值由 Vuetify 的 `calendar.toISO` 保留日历日期，再交给 `dateBoundary` 计算账号时区内左闭右开的时间范围。日期边界按日历推进，夏令时切换日可为 23 或 25 小时。`POST /api/runs/delete` 要求非空 ID 列表和显式确认，数据库按所有者和 ID 删除。通知在读取时检查相应运行是否仍在。EgoLite 已验证筛选、取消和确认删除两条临时日志。 `[2026-12-15 | Codex | GPT-6]`
 
 ## 验证与边界
 
-- 后端 76 项测试通过，含旧计划、跨日历边界、时区切换、无效日期与间隔预览。EgoLite 在本机验证 B 站模板试跑、JSON 字段类型切换、键盘选择、自定义 Cron、月份跳过和 390px 卡片布局。 `[2026-12-15 | Codex | GPT-6]`
+- 组件迁移后用 EgoLite 在桌面与 390px 视口验证了下拉键盘选择、顶栏任务搜索、cURL 导入、请求历史恢复、B 站模板整数提取、Cron 三次预览、日志日期筛选和取消删除。测试使用内存仓库与本地模拟响应。 `[2026-12-15 | Codex | GPT-6]`
+- 后端 84 项和前端 10 项测试及构建样式检查通过。独立 MongoDB 9.0.4 实测运行中改名保留锁与计划、跨账号拒绝。EgoLite 在本地使用模拟任务验证三个改名入口、撤销、键盘保存、刷新、地址草稿隔离、320px 弹窗与 390px 编辑页。覆盖首次采集与失败解锁、间隔和 Cron 不变、仅保留异常时的基线与样本、查看与编辑路由、计划兼容、夏令时、非整点时区、跨日统计、间隔预览、日志分组、缺失耗时和地址展示。EgoLite 在本机验证 B 站模板试跑、JSON 字段类型切换、键盘选择、自定义 Cron、月份跳过和 390px 卡片布局。使用模拟账号和本地构建产物验证主站首次识别、手动保存、刷新恢复，以及星哨偏好变动时旧任务触发时刻不变。 `[2026-12-15 | Codex | GPT-6]`
+- EgoLite 使用本地内存仓库及模拟响应验证了创建后自动出现首个数据点、未勾选、仅保存、编辑后样本数不变、采集超时永久日志、手动采集、历史入口、108 条样本分 3 页和 320px、390px 视口。 `[2026-12-15 | Codex | GPT-6]`
+- EgoLite 用内存仓库和模拟任务验证了总览明暗主题、筛选翻页、单条与空记录、仅保留异常、列表展开、键盘打开日志及返回、390px 触屏点按预览、切换粉丝数与关注数、响应耗时和完整曲线的近 1 个月、近 3 个月及全部样本。 `[2026-12-15 | Codex | GPT-6]`
 
 - 后端 73 项测试、Ruff、mypy、前端 lint、类型检查与构建通过。EgoLite 验证 cURL 导入、历史去重与恢复、模板、三次手动采集和两条独立曲线。390px 视口无页面横向溢出。调度器重启后历史、模板及数值样本仍可用。独立 MongoDB 测试库中移除模拟运行日志并重启后，全部 2151 个样本仍能按时间分页读取。 `[2026-12-15 | Codex | GPT-6]`
 - 本机代理可能把 B 站域名映射到保留地址，抓取器会拒绝。本次本地测试仅在抓取进程内使用公开 DNS 解析该域名，保留 TLS 和地址校验，仓库未写入该配置。 `[2026-12-14 | Codex | GPT-6]`

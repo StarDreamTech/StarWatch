@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { VBtn } from 'vuetify/components/VBtn'
+import { VCheckboxBtn } from 'vuetify/components/VCheckbox'
 import { Bell } from '@lucide/vue'
 import { onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
@@ -80,13 +81,10 @@ onMounted(() => void load())
     :accent="current.accent"
   >
     <template #actions>
-      <button class="btn-ghost" type="button" @click="mark(null)">全部标为已读</button>
+      <VBtn type="button" @click="mark(null)">全部标为已读</VBtn>
     </template>
     <div class="toolbar">
-      <label class="check">
-        <input v-model="unreadOnly" type="checkbox" @change="showUnreadOnly" />
-        <span>只看未读</span>
-      </label>
+      <VCheckboxBtn v-model="unreadOnly" label="只看未读" @update:model-value="showUnreadOnly" />
     </div>
     <p v-if="error" class="banner banner-danger" role="alert">{{ error }}</p>
     <LoadingSkeleton v-if="loading" />
@@ -116,28 +114,15 @@ onMounted(() => void load())
           }}<span v-if="item.delivery_detail"> · {{ item.delivery_detail }}</span>
         </p>
         <div class="row-actions">
-          <RouterLink v-if="item.run_available" class="btn-ghost" :to="`/runs/${item.run_id}`"
-            >查看运行</RouterLink
-          >
+          <VBtn v-if="item.run_available" :to="`/runs/${item.run_id}`">查看运行</VBtn>
           <span v-else class="hint">关联日志未保存或已删除</span>
-          <button v-if="!item.read" class="btn-ghost" type="button" @click="mark([item.id])">
-            标为已读
-          </button>
+          <VBtn v-if="!item.read" type="button" @click="mark([item.id])"> 标为已读 </VBtn>
         </div>
       </article>
       <div v-if="total > PAGE_SIZE" class="pager">
-        <button class="btn-ghost" type="button" :disabled="page <= 1" @click="previousPage">
-          上一页
-        </button>
+        <VBtn type="button" :disabled="page <= 1" @click="previousPage"> 上一页 </VBtn>
         <span>第 {{ page }} 页，共 {{ total }} 条</span>
-        <button
-          class="btn-ghost"
-          type="button"
-          :disabled="page * PAGE_SIZE >= total"
-          @click="nextPage"
-        >
-          下一页
-        </button>
+        <VBtn type="button" :disabled="page * PAGE_SIZE >= total" @click="nextPage"> 下一页 </VBtn>
       </div>
     </div>
   </ModulePageShell>

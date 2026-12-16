@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { defineAsyncComponent, onMounted, onUnmounted } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import BrandLogo from '@/components/common/BrandLogo.vue'
 import ConfirmDialog from '@/components/shell/ConfirmDialog.vue'
@@ -11,7 +11,8 @@ import { LIST_POLL_MS } from '@/lib/constants'
 import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore } from '@/stores/catalog'
 import { useUiStore } from '@/stores/ui'
-import LandingView from '@/views/LandingView.vue'
+
+const LandingView = defineAsyncComponent(() => import('@/views/LandingView.vue'))
 
 const route = useRoute()
 const ui = useUiStore()
@@ -22,8 +23,6 @@ let timer = 0
 function onKey(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   ui.drawerOpen = false
-  ui.closePopovers()
-  if (ui.pendingConfirm) ui.settleConfirm(false)
 }
 
 onMounted(async () => {

@@ -63,3 +63,13 @@ def test_local_cron_month_and_week_rollover() -> None:
     assert next_occurrence(week, after) == datetime(2026, 1, 4, 17, tzinfo=UTC)
     legacy = month.model_validate({"kind": "cron", "expression": "5 0 1 * *"})
     assert next_occurrence(legacy, after) == datetime(2026, 1, 1, 0, 5, tzinfo=UTC)
+
+
+def test_iana_schedule_uses_local_time_across_dst() -> None:
+    """9 点的计划在夏令时开始后 UTC 触发时间前移一小时。"""
+    schedule = parse_schedule("0 9 * * *").as_schedule("America/New_York")
+    first = next_occurrence(schedule, datetime(2026, 3, 7, tzinfo=UTC))
+    assert first == datetime(2026, 3, 7, 14, tzinfo=UTC)
+    assert next_occurrence(schedule, first) == datetime(2026, 3, 8, 13, tzinfo=UTC)
+    interval = parse_schedule("every 24 hours").as_schedule("America/New_York")
+    assert next_occurrence(interval, first) == first + timedelta(hours=24)

@@ -6,7 +6,7 @@
 
 运行记录上的 `proxy_label` 会藏起账号。任务参数里仍保存密码，供下次抓取使用。
 
-前端在任务表单的「请求器与代理」里分项填写，或改填 URL。草稿逻辑在 `frontend/src/lib/taskDraft.ts`。
+任务表单的「请求器与代理」由 `frontend/src/components/common/RequestTransport.vue` 渲染，支持分项填写或改填 URL。插件选项和草稿转换在 `frontend/src/lib/taskDraft.ts`。 `[2026-12-15 | Codex | GPT-6]`
 
 说明文字只写上述协议名。`README.md` 首段和代理参数表已按这个口径写。
 
