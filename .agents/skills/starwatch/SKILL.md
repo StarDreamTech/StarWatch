@@ -22,5 +22,5 @@ description: StarWatch 项目知识库。处理本仓库的开发、配置、验
 - 项目说明与入口：见仓库根目录 `README.md`。
 - 代理协议与任务表单：见 [references/proxy.md](references/proxy.md)。 `[2026-11-28 | OpenBot | Grok 4.7]`
 - 清洗、预设标签和调用面：见 [references/cleaning.md](references/cleaning.md)。 `[2026-11-28 | OpenBot | Grok 4.7]`
-- 监控总览、运行动态、请求调试台、历史、分步监控、整数曲线、模板与可视化定时计划见 [references/debugging.md](references/debugging.md)。 `[2026-12-15 | Codex | GPT-6]`
+- 监控总览、列表预览、公开监控、正文留存、请求调试台、历史、分步监控、整数曲线、模板与可视化定时计划见 [references/debugging.md](references/debugging.md)。 `[2026-12-16 | Codex | GPT-6]`
 - 星梦 OAuth 2.0、多用户隔离、管理后台与线上加固：见 [references/auth-review.md](references/auth-review.md)。 `[2026-12-13 | Antigravity | Gemini 4 Neon | 127563a4]`
