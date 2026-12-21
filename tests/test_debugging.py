@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 
 from starwatch_core.classify import ProxyChoice
 from starwatch_core.debugging import generate_code, parse_curl
+from starwatch_core.errors import UnsafeUrlError
+from starwatch_core.netsec import _redirect_guard, guard_redirects
 from starwatch_core.requesters import curl_cffi_requester, httpx_requester, requests_requester
 from starwatch_core.schemas import FetchRequest, RequestSpec
 from starwatch_fetcher.service import FetchService
@@ -32,11 +34,22 @@ def echo_server():
         def log_message(self, *args):
             pass
 
+        def _redirect(self, status: int, location: str) -> None:
+            self.send_response(status)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_GET(self):
             if self.path == "/redirect":
-                self.send_response(302)
-                self.send_header("Location", "/html")
-                self.end_headers()
+                self._redirect(302, "/html")
+                return
+            if self.path == "/to-secret":
+                self._redirect(302, f"http://{self.headers['Host']}/secret")
+                return
+            if self.path == "/to-other-host":
+                port = self.headers["Host"].rsplit(":", 1)[1]
+                self._redirect(302, f"http://localhost:{port}/echo")
                 return
             if self.path == "/slow":
                 time.sleep(0.3)
@@ -45,6 +58,9 @@ def echo_server():
         def do_POST(self):
             length = int(self.headers.get("Content-Length", "0"))
             body = self.rfile.read(length).decode()
+            if self.path == "/see-other":
+                self._redirect(303, "/echo")
+                return
             row = {
                 "path": self.path,
                 "method": self.command,
@@ -154,6 +170,65 @@ async def test_redirect_timeout_and_block(adapter, echo_server):
         )
         assert envelope.outcome == "blocked"
         assert envelope.error_type == expected
+
+
+@pytest.mark.parametrize("adapter", ADAPTERS, ids=lambda item: item.name)
+async def test_redirect_hop_checked_before_it_is_sent(adapter, echo_server):
+    base, received = echo_server
+    with guard_redirects(allow_private=False), pytest.raises(UnsafeUrlError):
+        await adapter.execute(RequestSpec(url=base + "/to-secret"), ProxyChoice(None, "direct"))
+    assert all(row["path"] != "/secret" for row in received)
+
+
+@pytest.mark.parametrize("adapter", ADAPTERS, ids=lambda item: item.name)
+async def test_fetcher_blocks_private_redirect_without_sending_it(
+    adapter, echo_server, monkeypatch
+):
+    base, received = echo_server
+
+    async def allow_first_hop(url: str, *, allow_private: bool = False) -> None:
+        del url, allow_private
+
+    # 首个地址按公网地址放行，只验证重定向那一跳。
+    monkeypatch.setattr("starwatch_fetcher.service.validate_outbound_url", allow_first_hop)
+    envelope = await FetchService(allow_private_networks=False).execute(
+        FetchRequest.model_validate(
+            {
+                "request": {"url": base + "/to-secret"},
+                "requester": {"name": adapter.name},
+                "task_type": "api_check",
+            }
+        )
+    )
+    assert envelope.error_type == "ssrf_blocked"
+    assert all(row["path"] != "/secret" for row in received)
+
+
+@pytest.mark.parametrize("adapter", ADAPTERS, ids=lambda item: item.name)
+async def test_guarded_redirects_keep_browser_semantics(adapter, echo_server):
+    base, received = echo_server
+    proxy = ProxyChoice(None, "direct")
+    seen: list[str] = []
+    token = _redirect_guard.set(seen.append)
+    try:
+        raw = await adapter.execute(
+            RequestSpec.model_validate(
+                {"url": base + "/see-other", "method": "POST", "raw_body": "payload"}
+            ),
+            proxy,
+        )
+        assert raw.status_code == 200, raw.error_message
+        assert received[-1]["method"] == "GET" and received[-1]["body"] == ""
+        raw = await adapter.execute(
+            RequestSpec(url=base + "/to-other-host", headers={"Authorization": "Bearer t"}),
+            proxy,
+        )
+        assert raw.status_code == 200, raw.error_message
+        assert "Authorization" not in received[-1]["headers"]
+    finally:
+        _redirect_guard.reset(token)
+    assert seen[0] == base + "/echo"
+    assert seen[1].startswith("http://localhost:")
 
 
 def test_curl_parsing_and_rejection():

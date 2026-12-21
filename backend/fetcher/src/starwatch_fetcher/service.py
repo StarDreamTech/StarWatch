@@ -15,7 +15,11 @@ from starwatch_core.errors import (
     UnsafeUrlError,
 )
 from starwatch_core.extractors import html_with_absolute_links, typed_values
-from starwatch_core.netsec import allow_private_networks_from_env, validate_outbound_url
+from starwatch_core.netsec import (
+    allow_private_networks_from_env,
+    guard_redirects,
+    validate_outbound_url,
+)
 from starwatch_core.protocols import Extractor, ProxyProvider, Requester
 from starwatch_core.schemas import FetchEnvelope, FetchRequest, LoadSummary, Outcome
 
@@ -68,16 +72,20 @@ class FetchService:
         if payload.load is not None and payload.task_type.value == "load_test":
             from starwatch_fetcher.load import run_load
 
-            return await run_load(
-                requester,
-                payload.request,
-                provider,
-                payload.proxy.params,
-                payload.load,
-                allow_private=allow_private,
-            )
+            with guard_redirects(allow_private=allow_private):
+                return await run_load(
+                    requester,
+                    payload.request,
+                    provider,
+                    payload.proxy.params,
+                    payload.load,
+                    allow_private=allow_private,
+                )
         try:
-            raw = await requester.execute(payload.request, proxy)
+            with guard_redirects(allow_private=allow_private):
+                raw = await requester.execute(payload.request, proxy)
+        except UnsafeUrlError as exc:
+            return _failed(payload, "ssrf_blocked", f"重定向被拦截：{exc.message}")
         except PluginNotImplementedError as exc:
             return _failed(payload, "requester_unavailable", str(exc))
         except (ValueError, UnicodeError) as exc:
