@@ -92,18 +92,18 @@ async def _one(
     try:
         from starwatch_fetcher.service import envelope_from_exchange
 
-        raw = await requester.execute(spec, proxy)
-        if raw.final_url and raw.final_url != str(spec.url):
-            try:
+        try:
+            raw = await requester.execute(spec, proxy)
+            if raw.final_url and raw.final_url != str(spec.url):
                 await validate_outbound_url(raw.final_url, allow_private=allow_private)
-            except UnsafeUrlError as exc:
-                return FetchEnvelope(
-                    outcome=Outcome.FAILURE,
-                    error_type="ssrf_blocked",
-                    error_message=f"重定向被拦截：{exc.message}",
-                    requester=requester.name,
-                    proxy_label=proxy.label,
-                )
+        except UnsafeUrlError as exc:
+            return FetchEnvelope(
+                outcome=Outcome.FAILURE,
+                error_type="ssrf_blocked",
+                error_message=f"重定向被拦截：{exc.message}",
+                requester=requester.name,
+                proxy_label=proxy.label,
+            )
         return envelope_from_exchange(raw, {}, requester.name, proxy.label, load=None)
     finally:
         semaphore.release()

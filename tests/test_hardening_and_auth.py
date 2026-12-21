@@ -184,6 +184,52 @@ async def test_scheduler_loop_does_not_block_on_slow_task() -> None:
     assert len(fetcher.calls) >= 2
 
 
+async def test_scheduler_loop_claims_only_free_slots() -> None:
+    repo = MemoryRepository()
+    fetcher = _FakeFetcher(delay=0.4)
+    notifier = NotifyService(repo)
+    settings = Settings(
+        repository_backend="memory",
+        scheduler_enabled=True,
+        scheduler_poll_seconds=0.05,
+        scheduler_max_concurrency=1,
+        scheduler_load_concurrency=1,
+    )
+    app = create_app(settings, repo=repo, fetcher=fetcher)
+    schemas = __import__("starwatch_core.schemas", fromlist=["TaskCreate"])
+    for idx in range(5):
+        task = await app.state.tasks.create_task(
+            schemas.TaskCreate.model_validate(_sample_task(f"任务{idx}"))
+        )
+        await repo.save_task(
+            task.model_copy(update={"next_run_at": task.created_at.replace(year=2020)})
+        )
+
+    limits: list[int] = []
+    claim_due = repo.claim_due
+
+    async def spy(now, limit):  # type: ignore[no-untyped-def]
+        limits.append(limit)
+        return await claim_due(now, limit)
+
+    repo.claim_due = spy  # type: ignore[method-assign]
+    stop = asyncio.Event()
+    loop_task = asyncio.create_task(
+        scheduler_loop(stop, repo=repo, fetcher=fetcher, notifier=notifier, settings=settings)
+    )
+    await asyncio.sleep(0.25)
+    locked = [
+        task
+        for task in (await repo.list_tasks(task_type=None, query=None, limit=10, offset=0))[0]
+        if task.running
+    ]
+    stop.set()
+    await loop_task
+    # 两个闸门各一个空位：领走的任务不超过两个，其余仍留在库里等下一轮。
+    assert len(locked) <= 2
+    assert limits and max(limits) <= 2
+
+
 def _mock_oauth_transport(users_by_code: dict[str, dict[str, object]]) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/oauth2/token":

@@ -6,9 +6,19 @@ import asyncio
 import ipaddress
 import os
 import socket
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.parse import urlsplit
 
 from starwatch_core.errors import UnsafeUrlError
+
+RedirectGuard = Callable[[str], None]
+"""在请求器发出下一跳重定向之前调用；目标不安全时抛 UnsafeUrlError。"""
+
+_redirect_guard: ContextVar[RedirectGuard | None] = ContextVar(
+    "starwatch_redirect_guard", default=None
+)
 
 _ALLOWED_SCHEMES = frozenset({"http", "https"})
 _BLOCKED_HOSTNAMES = frozenset(
@@ -82,3 +92,33 @@ def validate_outbound_url_sync(url: str, *, allow_private: bool = False) -> None
 async def validate_outbound_url(url: str, *, allow_private: bool = False) -> None:
     """在线程中异步执行出站 URL 校验，避免 DNS 查询阻塞事件循环。"""
     await asyncio.to_thread(validate_outbound_url_sync, url, allow_private=allow_private)
+
+
+def _block_private_redirect(url: str) -> None:
+    validate_outbound_url_sync(url, allow_private=False)
+
+
+@contextmanager
+def guard_redirects(*, allow_private: bool) -> Iterator[None]:
+    """在当前上下文中为内置请求器的每一跳重定向做出站校验。
+
+    只校验最终地址时，中间跳转到内网或云元数据地址的请求已经发出。
+    内置请求器在发出每一跳之前读取这里设置的校验函数；
+    上下文会随 ``asyncio.to_thread`` 和新建的 asyncio 任务一起传递。
+
+    Args:
+        allow_private: 为 True 时不设置校验，与首个地址的放行规则一致。
+    """
+    if allow_private:
+        yield
+        return
+    token = _redirect_guard.set(_block_private_redirect)
+    try:
+        yield
+    finally:
+        _redirect_guard.reset(token)
+
+
+def current_redirect_guard() -> RedirectGuard | None:
+    """返回当前上下文的重定向校验函数，未设置时为 None。"""
+    return _redirect_guard.get()

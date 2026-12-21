@@ -11,9 +11,9 @@
 
 ## P0/P1 安全与稳定性加固
 
-- **SSRF 防护**：`backend/core/src/starwatch_core/netsec.py` 校验出站 URL 协议与 DNS/IP，默认拦截回环、私网、云元数据地址（`ALLOW_PRIVATE_NETWORKS=false`），同时覆盖抓取器请求/重定向与 Webhook 通知。
+- **SSRF 防护**：`backend/core/src/starwatch_core/netsec.py` 校验出站 URL 协议与 DNS/IP，默认拦截回环、私网、云元数据地址（`ALLOW_PRIVATE_NETWORKS=false`），同时覆盖抓取器请求/重定向与 Webhook 通知。重定向逐跳校验：抓取器在 `guard_redirects` 上下文中调用请求器，httpx 用请求事件钩子、requests 用 `_GuardedSession.rebuild_auth`、curl_cffi 改为手动跟随（`_curl_send`，换源时去掉凭证头和任务 Cookie），每一跳在发出前校验，被拦截时结果为 `ssrf_blocked`；第三方请求器仍只有最终地址的事后校验。测试：`tests/test_debugging.py` 中的三个 redirect 用例。 `[2026-12-22 | Claude (claude.ai) | Claude Opus 5.5]`
 - **凭据脱敏**：`backend/core/src/starwatch_core/redaction.py` 对任务 API 返回的代理密码、带账号代理 URL、`Authorization`/`Cookie`/`X-Api-Key` 请求头与 Cookie 值统一脱敏为 `********`，编辑提交占位符时自动保留原值。
-- **调度与存储治理**：`backend/scheduler/src/starwatch_scheduler/loop.py` 改为非阻塞后台任务集合（`Semaphore` 控并发），单慢任务不再阻塞轮询；`mongo_store.py` 启动时通过 `_remove_legacy_expiry` 移除 `runs` 和 `notifications` 的旧 `created_at_ttl` 过期索引。调度器和 Compose 已移除全局保留天数配置。所有运行记录均无 TTL。移除 `selected_run_expiry` 后，30 天模式的正常响应仅清除正文。详见 [debugging.md](debugging.md) `[2026-12-16 | Codex | GPT-6]`；`ratelimit.py` 定期清理过期键；`load.py` 支持轮询代理逐请求切换并按 `deadline` 约束单次超时；`docker-compose.yml` 收敛 `mongo`/`fetcher`/`scheduler` 宿主机绑定至 `127.0.0.1` 并添加 4C4G 内存限额。
+- **调度与存储治理**：`backend/scheduler/src/starwatch_scheduler/loop.py` 改为非阻塞后台任务集合（`Semaphore` 控并发），单慢任务不再阻塞轮询；每轮 `claim_due` 只领取空闲槽位数（两个闸门之和减在途数），避免已加锁任务在本地排队超过 `STALE_LOCK_SECONDS` 后被重复领取（`tests/test_hardening_and_auth.py::test_scheduler_loop_claims_only_free_slots`） `[2026-12-22 | Claude (claude.ai) | Claude Opus 5.5]`；`mongo_store.py` 启动时通过 `_remove_legacy_expiry` 移除 `runs` 和 `notifications` 的旧 `created_at_ttl` 过期索引。调度器和 Compose 已移除全局保留天数配置。所有运行记录均无 TTL。移除 `selected_run_expiry` 后，30 天模式的正常响应仅清除正文。详见 [debugging.md](debugging.md) `[2026-12-16 | Codex | GPT-6]`；`ratelimit.py` 定期清理过期键；`load.py` 支持轮询代理逐请求切换并按 `deadline` 约束单次超时；`docker-compose.yml` 收敛 `mongo`/`fetcher`/`scheduler` 宿主机绑定至 `127.0.0.1` 并添加 4C4G 内存限额。
 
 ## 验证
 

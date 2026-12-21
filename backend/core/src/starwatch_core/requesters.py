@@ -4,16 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Mapping
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
+from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
 import requests
 from curl_cffi import requests as curl_requests
 
 from starwatch_core.classify import ProxyChoice, RawExchange
-from starwatch_core.constants import DEFAULT_USER_AGENT, MAX_BODY_STORE_CHARS, REDACTED_HEADER_NAMES
+from starwatch_core.constants import (
+    DEFAULT_USER_AGENT,
+    MAX_BODY_STORE_CHARS,
+    MAX_REDIRECTS,
+    REDACTED_HEADER_NAMES,
+)
 from starwatch_core.errors import PluginNotImplementedError
+from starwatch_core.netsec import RedirectGuard, current_redirect_guard
 from starwatch_core.schemas import RequestSpec
 from starwatch_core.textutil import clip_text
 
@@ -58,6 +65,9 @@ class HttpxRequester:
             kwargs["transport"] = self._transport
         elif proxy.url:
             kwargs["proxy"] = proxy.url
+        guard = current_redirect_guard()
+        if guard is not None and spec.follow_redirects:
+            kwargs["event_hooks"] = {"request": [_httpx_redirect_hook(guard)]}
         started = time.perf_counter()
         try:
             async with httpx.AsyncClient(**kwargs) as client:  # type: ignore[arg-type]
@@ -118,7 +128,7 @@ class RequestsRequester:
     def _execute(self, spec: RequestSpec, proxy: ProxyChoice) -> RawExchange:
         started = time.perf_counter()
         try:
-            with requests.Session() as session:
+            with _GuardedSession(current_redirect_guard()) as session:
                 session.trust_env = False
                 response = session.request(
                     spec.method.value,
@@ -160,18 +170,7 @@ class CurlCffiRequester:
         started = time.perf_counter()
         try:
             with curl_requests.Session(impersonate="chrome", trust_env=False) as session:
-                response = session.request(
-                    spec.method.value,
-                    request_url(spec),
-                    headers=_with_user_agent(spec.headers),
-                    cookies=spec.cookies,
-                    json=spec.json_body,
-                    data=spec.raw_body.encode() if spec.raw_body is not None else spec.form_body,
-                    timeout=spec.timeout_seconds,
-                    allow_redirects=spec.follow_redirects,
-                    verify=spec.verify_tls,
-                    proxy=proxy.url,
-                )
+                response = _curl_send(session, spec, proxy, current_redirect_guard())
                 body, truncated = clip_text(response.text, MAX_BODY_STORE_CHARS)
                 return RawExchange(
                     status_code=response.status_code,
@@ -183,6 +182,100 @@ class CurlCffiRequester:
                 )
         except curl_requests.RequestsError as exc:
             return _sync_error(spec, started, exc, getattr(exc, "code", None) == 28)
+
+
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+_CROSS_ORIGIN_DROPPED_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie"})
+
+
+def _httpx_redirect_hook(guard: RedirectGuard) -> Callable[[httpx.Request], Awaitable[None]]:
+    """生成 httpx 请求钩子：首个请求已由抓取器校验，之后每一跳发出前再校验。"""
+    seen_first = False
+
+    async def hook(request: httpx.Request) -> None:
+        nonlocal seen_first
+        if not seen_first:
+            seen_first = True
+            return
+        await asyncio.to_thread(guard, str(request.url))
+
+    return hook
+
+
+class _GuardedSession(requests.Session):
+    """在 requests 发出每一跳重定向之前校验目标地址。"""
+
+    def __init__(self, guard: RedirectGuard | None) -> None:
+        super().__init__()
+        self._redirect_guard = guard
+
+    def rebuild_auth(
+        self, prepared_request: requests.PreparedRequest, response: requests.Response
+    ) -> None:
+        """在发送下一跳之前，requests 会调用此方法；此时 URL 已是完整地址。"""
+        if self._redirect_guard is not None and prepared_request.url:
+            self._redirect_guard(prepared_request.url)
+        super().rebuild_auth(prepared_request, response)
+
+
+def _curl_send(
+    session: curl_requests.Session[Any],
+    spec: RequestSpec,
+    proxy: ProxyChoice,
+    guard: RedirectGuard | None,
+) -> Any:
+    """发出 curl_cffi 请求。
+
+    libcurl 在内部跟随重定向，无法逐跳校验；设置了校验函数时改为手动跟随，
+    方法改写与浏览器一致，换源时不再携带凭证类请求头和任务 Cookie。
+    """
+    method = spec.method.value
+    url = request_url(spec)
+    headers = _with_user_agent(spec.headers)
+    cookies: dict[str, str] | None = spec.cookies
+    data = spec.raw_body.encode() if spec.raw_body is not None else spec.form_body
+    json_body = spec.json_body
+    manual = guard is not None and spec.follow_redirects
+    for _ in range(MAX_REDIRECTS + 1):
+        response = session.request(
+            method,  # type: ignore[arg-type]
+            url,
+            headers=headers,
+            cookies=cookies,
+            json=json_body,
+            data=data,
+            timeout=spec.timeout_seconds,
+            allow_redirects=spec.follow_redirects and not manual,
+            verify=spec.verify_tls,
+            proxy=proxy.url,
+        )
+        location = response.headers.get("location")
+        if (
+            not manual
+            or guard is None
+            or response.status_code not in _REDIRECT_STATUSES
+            or not location
+        ):
+            return response
+        target = urljoin(str(response.url or url), location)
+        guard(target)
+        if (response.status_code == 303 and method != "HEAD") or (
+            response.status_code in {301, 302} and method == "POST"
+        ):
+            method, data, json_body = "GET", None, None
+            headers = {k: v for k, v in headers.items() if k.lower() != "content-type"}
+        if _origin(target) != _origin(url):
+            headers = {
+                k: v for k, v in headers.items() if k.lower() not in _CROSS_ORIGIN_DROPPED_HEADERS
+            }
+            cookies = None
+        url = target
+    raise curl_requests.exceptions.TooManyRedirects(f"重定向超过 {MAX_REDIRECTS} 次")
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parts = urlsplit(url)
+    return parts.scheme.lower(), (parts.hostname or "").lower(), parts.port
 
 
 def _sync_error(spec: RequestSpec, started: float, exc: Exception, timeout: bool) -> RawExchange:

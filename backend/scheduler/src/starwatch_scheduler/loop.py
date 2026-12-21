@@ -28,6 +28,8 @@ async def scheduler_loop(
     """按轮询间隔领取到期任务，并放入非阻塞后台任务池执行。
 
     单个慢任务或压测不会卡住下一轮到期任务的领取；并发总量由两个 Semaphore 控制。
+    每轮只领取还有空位的数量：领走的任务已加锁，如果在本地排队超过锁过期时间，
+    下一轮会把它当成过期锁再次领取，造成重复执行。
 
     Args:
         stop: 置位后停止领取新任务，并等待或取消在途任务后退出。
@@ -36,13 +38,19 @@ async def scheduler_loop(
         notifier: 通知服务。
         settings: 轮询和并发配置。
     """
-    general_gate = asyncio.Semaphore(max(1, settings.scheduler_max_concurrency))
-    load_gate = asyncio.Semaphore(max(1, settings.scheduler_load_concurrency))
+    general_slots = max(1, settings.scheduler_max_concurrency)
+    load_slots = max(1, settings.scheduler_load_concurrency)
+    general_gate = asyncio.Semaphore(general_slots)
+    load_gate = asyncio.Semaphore(load_slots)
     in_flight: set[asyncio.Task[None]] = set()
     try:
         while not stop.is_set():
             try:
-                due = await repo.claim_due(utcnow(), settings.scheduler_batch_size)
+                free = min(
+                    settings.scheduler_batch_size,
+                    general_slots + load_slots - len(in_flight),
+                )
+                due = await repo.claim_due(utcnow(), free) if free > 0 else []
                 for task in due:
                     bg = asyncio.create_task(
                         _guarded(task, general_gate, load_gate, repo, fetcher, notifier)
