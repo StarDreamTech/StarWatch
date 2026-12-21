@@ -29,6 +29,7 @@
 - **计算与存储（100% 国内腾讯云上海 4H4G）**：全部 4 个容器（`mongo:9.0.4` 512M/0.25G WT、`fetcher` 512M、`scheduler` 512M、`frontend` 128M）均运行在国内腾讯云上海 `ap-shanghai-5`（`43.142.87.248:/opt/starwatch`），宿主机仅绑定 `127.0.0.1:5173`，海外 RackNerd **零**星哨容器与 **零**星哨 MongoDB 负载；构建走腾讯云内网 PyPI/npm 镜像（`Dockerfile.cn` + `docker-compose.override.yml`）。
 - **公网 HTTPS 入口**：因 `stardreamfly.com` 未做国内 ICP 备案（腾讯云上海直开 80/443 域名会被机房备案阻断），仅在海外 RackNerd（`198.84.126.197`）用 4 行无状态 Caddy `/etc/caddy/sites/40-watch.caddy` 终止 `*.stardreamfly.com` TLS，经受限端口转发密钥反向 SSH 隧道 `starwatch-tunnel.service`（`127.0.0.1:8086`）转发至上海 `127.0.0.1:5173`。
 - **星梦统一顶栏、真实头像与跨站无感 SSO**：
+  - 统一账号样式和脚本要成对刷新缓存版本。旧版 `auth.css?v=16` 在已有缓存的浏览器里会把资料页星标和公开主页箭头撑大。在同一页改用主站 `css/auth.css?v=23` 后两者分别为 23px 和 14px，脚本同步到 `js/auth.js?v=36`。 [2026-12-21 | Codex | GPT-6]
   - `frontend/src/App.vue` 挂载 `components/shell/FamilyBar.vue` 统一顶栏，组件挂载后加载 `sdt-theme.js` 和 `auth.js`，沿用账号菜单、签到和站内信。`frontend/index.html` 保留样式、首屏主题和 Vite 入口。星哨管理后台用户列表与详情复用 `components/common/UserAvatar.vue`，头像不可用时显示首字。 `[2026-12-14 | Codex | GPT-6]`
   - `backend/scheduler/src/starwatch_scheduler/auth.py` 新增 `.stardreamfly.com` 根域 `sdt_session` Cookie 直验（请求 `{oauth_issuer}/v1/me` + 60s SHA-256 内存缓存并自动 upsert 本地用户），主站已登录用户访问 `watch.stardreamfly.com` 零点击自动登录；未登录保留标准 OAuth 2.0 PKCE（`sd_app_starwatch_official`，`ADMIN_SUBS=3,12`）与 `auth.js` 内联登录弹窗联动（`frontend/src/stores/auth.ts`）。
 - **明暗主题跨站实时同步与排版修复**：

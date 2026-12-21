@@ -17,7 +17,7 @@ function mountNavigation() {
 // Both shared scripts expect the navigation and the account slot to already exist.
 onMounted(() => {
   mountNavigation()
-  for (const path of ['nav/sdt-theme.js?v=family1', 'js/auth.js?v=28']) {
+  for (const path of ['nav/sdt-theme.js?v=family1', 'js/auth.js?v=36']) {
     const src = 'https://stardreamfly.com/' + path
     if (document.querySelector('script[src="' + src + '"]')) continue
     const script = document.createElement('script')
