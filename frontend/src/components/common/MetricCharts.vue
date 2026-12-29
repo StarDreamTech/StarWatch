@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ChartSpline, ChevronDown, ChevronLeft, ChevronRight, Table2 } from '@lucide/vue'
+import { ChartSpline, ChevronDown, Table2 } from '@lucide/vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { VBtn } from 'vuetify/components/VBtn'
+import DataTablePager from './data-table/DataTablePager.vue'
 import { VTable } from 'vuetify/components/VTable'
 import { resultGroup } from '@/lib/activity'
 import { OUTCOME_LABEL } from '@/lib/constants'
@@ -36,7 +37,7 @@ const period = ref(1)
 const expanded = ref(false)
 const page = ref(1)
 const retry = ref(0)
-const pageSize = 50
+const pageSize = ref(50)
 const batch = 2000
 // The scheduler writes last_run_at when acquiring the lock, before samples are available.
 const completed = computed<string | null>((previous) =>
@@ -78,13 +79,13 @@ watch(
 )
 
 const charts = computed(() => props.names.map((name) => metricSeries(samples.value, name)))
-const totalPages = computed(() => Math.ceil(samples.value.length / pageSize))
+const totalPages = computed(() => Math.ceil(samples.value.length / pageSize.value))
 watch(totalPages, (count) => {
   page.value = Math.max(1, Math.min(page.value, count))
 })
 const rows = computed(() => {
-  const end = samples.value.length - (page.value - 1) * pageSize
-  return samples.value.slice(Math.max(0, end - pageSize), end).reverse()
+  const end = samples.value.length - (page.value - 1) * pageSize.value
+  return samples.value.slice(Math.max(0, end - pageSize.value), end).reverse()
 })
 const waiting = computed(() => !props.task.last_outcome && !samples.value.length)
 const emptyTitle = computed(() => {
@@ -218,15 +219,18 @@ const emptyTitle = computed(() => {
               </tr>
             </tbody>
           </VTable>
-          <div v-if="totalPages > 1" class="pager border-t border-line">
-            <VBtn size="small" :disabled="page === 1" @click="page--"
-              ><ChevronLeft :size="14" />较新</VBtn
-            >
-            <span class="text-xs">{{ page }} / {{ totalPages }}</span>
-            <VBtn size="small" :disabled="page >= totalPages" @click="page++"
-              >更早<ChevronRight :size="14"
-            /></VBtn>
-          </div>
+          <DataTablePager
+            :total="samples.length"
+            :page="page"
+            :page-size="pageSize"
+            :sizes="[10, 20, 50, 100]"
+            @change="
+              (next, size) => {
+                page = next
+                pageSize = size
+              }
+            "
+          />
         </template>
       </section>
     </template>

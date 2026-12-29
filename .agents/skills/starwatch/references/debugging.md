@@ -56,3 +56,5 @@
 ## 星梦分页
 
 `frontend/src/components/common/data-table/DataTablePager.vue` 通过 Vuetify 的 VBtn、AppSelect 连接公共页码算法与样式。任务、运行、公开监控、通知、用户管理和所选用户的任务及运行记录按 limit 和 offset 请求。请求历史和模板接口只返回数组，每次多取一条判断是否还有下一页，删除后重新请求当前页。表格接收当前页数据时关闭组件内部二次分页。 [2026-12-29 | Codex | GPT-6]
+
+数值趋势的原始数据表也使用 DataTablePager。图表保留所选日期范围内的全量样本，表格按时间倒序切片，默认 50 条。 [2026-12-29 | Codex | GPT-6]
