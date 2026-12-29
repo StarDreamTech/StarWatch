@@ -1,0 +1,122 @@
+.sd-dt, .sd-dt-pager {
+  --dt-ink: var(--ink, #0f172a);
+  --dt-ink2: var(--ink2, var(--ink-2, #64748b));
+  --dt-line: var(--line, rgba(15, 23, 42, 0.09));
+  --dt-accent: var(--accent, #6366f1);
+}
+.sd-dt-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 4px 2px;
+  margin-top: 4px;
+  border-top: 1px solid var(--dt-line);
+  font-size: 12.5px;
+  color: var(--dt-ink2);
+}
+.sd-dt-count b {
+  color: var(--dt-ink);
+  font-variant-numeric: tabular-nums;
+}
+.sd-dt-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sd-dt-pages button {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--dt-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dt-ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.sd-dt-pages button:enabled:not(.is-on):hover {
+  border-color: var(--dt-accent);
+  color: var(--dt-accent);
+}
+.sd-dt-pages button.is-on {
+  background: var(--sd-fill, var(--dt-accent));
+  border-color: var(--dt-accent);
+  color: var(--sd-on-fill, #fff);
+  cursor: default;
+}
+.sd-dt-pages button:focus-visible {
+  outline: 2px solid var(--dt-accent);
+  outline-offset: 2px;
+}
+.sd-dt-pages button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.sd-dt-gap {
+  padding: 0 2px;
+}
+.sd-dt-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.sd-dt-tools .sd-choice {
+  padding: 0 8px;
+  border-radius: 8px;
+  font: inherit;
+}
+@media (pointer: fine) {
+  .sd-dt-tools .sd-choice {
+    min-height: 30px;
+  }
+}
+.sd-dt-tools input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--dt-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dt-ink);
+  font: inherit;
+}
+.sd-dt-tools input {
+  width: 54px;
+  margin: 0 4px;
+  text-align: center;
+}
+.sd-dt-tools form {
+  display: inline-flex;
+  align-items: center;
+}
+
+
+.sd-dt-tools input:focus-visible {
+  outline: 2px solid var(--dt-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .sd-dt-pager {
+    justify-content: center;
+  }
+  .sd-dt-count {
+    flex-basis: 100%;
+    text-align: center;
+  }
+}
+
+.sd-dt-pager { container-type:inline-size; }
+.sd-dt-pages, .sd-dt-tools { max-width:100%; }
+.sd-dt-pages button { flex-shrink:1; box-sizing:border-box; }
+@container (max-width: 650px) {
+  .sd-dt-pages { order: -1; flex: 0 0 100%; justify-content:center; gap:3px; }
+  .sd-dt-pages button { min-width:0; width:min(10cqi,36px); padding:0 1px; height:36px; }
+  .sd-dt-count { flex:1 0 auto; text-align:start; }
+  .sd-dt-tools { gap:4px; }
+}
+@container (max-width: 370px) {
+  .sd-dt-tools, .sd-dt-count { flex:0 0 100%; justify-content:center; text-align:center; }
+  .sd-dt-pages button { font-size:12px; }
+}

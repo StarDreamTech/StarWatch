@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataTablePager from '@/components/common/data-table/DataTablePager.vue'
 import { VTextField } from 'vuetify/components/VTextField'
 import { VBtn } from 'vuetify/components/VBtn'
 import {
@@ -45,6 +46,27 @@ const userRuns = ref<RunSummary[]>([])
 const detailLoading = ref(false)
 const busyUserId = ref('')
 let loadVersion = 0
+let detailVersion = 0
+function initial() {
+  return { page: 1, size: 20, total: 0 }
+}
+const usersPage = ref(initial())
+const tasks = ref(initial())
+const runs = ref(initial())
+const appliedQuery = ref('')
+function slice({ page, size }: ReturnType<typeof initial>) {
+  return { limit: size, offset: (page - 1) * size }
+}
+function search() {
+  appliedQuery.value = query.value.trim()
+  usersPage.value.page = 1
+  void loadAll()
+}
+function turn(target: ReturnType<typeof initial>, page: number, size: number) {
+  Object.assign(target, { page, size })
+  if (target === usersPage.value) void loadAll()
+  else if (selected.value) void inspectUser(selected.value)
+}
 
 async function loadAll() {
   const version = ++loadVersion
@@ -54,11 +76,20 @@ async function loadAll() {
     const [ov, page] = await Promise.all([
       api<AdminOverview>(withQuery('/admin/overview', { timezone: displayZone.value })),
       api<Page<AdminUserSummary>>(
-        withQuery('/admin/users', { q: query.value.trim() || undefined, limit: 50 }),
+        withQuery('/admin/users', {
+          q: appliedQuery.value || undefined,
+          ...slice(usersPage.value),
+        }),
       ),
     ])
     if (version !== loadVersion) return
     overview.value = ov
+    const last = Math.max(1, Math.ceil(page.total / usersPage.value.size))
+    if (usersPage.value.page > last) {
+      usersPage.value.page = last
+      void loadAll()
+      return
+    }
     users.value = page.items
     totalUsers.value = page.total
   } catch (err) {
@@ -70,19 +101,42 @@ async function loadAll() {
 }
 
 async function inspectUser(row: AdminUserSummary) {
+  const version = ++detailVersion
+  if (selected.value?.user.id !== row.user.id) {
+    tasks.value = initial()
+    runs.value = initial()
+    userTasks.value = []
+    userRuns.value = []
+  }
   selected.value = row
   detailLoading.value = true
   try {
     const [tasksPage, runsPage] = await Promise.all([
-      api<Page<Task>>(withQuery('/admin/tasks', { owner_id: row.user.id, limit: 20 })),
-      api<Page<RunSummary>>(withQuery('/admin/runs', { owner_id: row.user.id, limit: 20 })),
+      api<Page<Task>>(withQuery('/admin/tasks', { owner_id: row.user.id, ...slice(tasks.value) })),
+      api<Page<RunSummary>>(
+        withQuery('/admin/runs', { owner_id: row.user.id, ...slice(runs.value) }),
+      ),
     ])
+    if (version !== detailVersion) return
+    tasks.value.total = tasksPage.total
+    runs.value.total = runsPage.total
+    const retry = [tasks.value, runs.value].some((p) => {
+      const last = Math.max(1, Math.ceil(p.total / p.size))
+      if (p.page <= last) return false
+      p.page = last
+      return true
+    })
+    if (retry) {
+      void inspectUser(row)
+      return
+    }
     userTasks.value = tasksPage.items
     userRuns.value = runsPage.items
   } catch (err) {
-    ui.flash(err instanceof ApiError ? err.message : '读取用户详情失败')
+    if (version === detailVersion)
+      ui.flash(err instanceof ApiError ? err.message : '读取用户详情失败')
   } finally {
-    detailLoading.value = false
+    if (version === detailVersion) detailLoading.value = false
   }
 }
 
@@ -193,7 +247,7 @@ onMounted(() => void loadAll())
           "
         >
           <h2 style="margin: 0; font-size: 15px">用户列表（共 {{ totalUsers }} 人）</h2>
-          <form style="display: flex; gap: 8px" @submit.prevent="loadAll">
+          <form style="display: flex; gap: 8px" @submit.prevent="search">
             <VTextField
               v-model="query"
               type="search"
@@ -287,6 +341,12 @@ onMounted(() => void loadAll())
             </tbody>
           </table>
         </div>
+        <DataTablePager
+          :page="usersPage.page"
+          :page-size="usersPage.size"
+          :total="totalUsers"
+          @change="(p, n) => turn(usersPage, p, n)"
+        />
       </section>
 
       <section v-if="selected" class="card form-card">
@@ -315,7 +375,7 @@ onMounted(() => void loadAll())
         <LoadingSkeleton v-if="detailLoading" />
         <div v-else style="display: grid; gap: 16px">
           <div>
-            <h3 style="margin: 0 0 8px; font-size: 14px">该用户的监控任务（最近 20 条）</h3>
+            <h3 style="margin: 0 0 8px; font-size: 14px">该用户的监控任务</h3>
             <p v-if="userTasks.length === 0" class="hint">该用户还没有创建任务。</p>
             <div v-else class="table-wrap">
               <table class="table">
@@ -344,10 +404,16 @@ onMounted(() => void loadAll())
                 </tbody>
               </table>
             </div>
+            <DataTablePager
+              :page="tasks.page"
+              :page-size="tasks.size"
+              :total="tasks.total"
+              @change="(p, n) => turn(tasks, p, n)"
+            />
           </div>
 
           <div>
-            <h3 style="margin: 0 0 8px; font-size: 14px">该用户的运行记录（最近 20 条）</h3>
+            <h3 style="margin: 0 0 8px; font-size: 14px">该用户的运行记录</h3>
             <p v-if="userRuns.length === 0" class="hint">暂无运行记录。</p>
             <div v-else class="table-wrap">
               <table class="table">
@@ -373,6 +439,12 @@ onMounted(() => void loadAll())
                 </tbody>
               </table>
             </div>
+            <DataTablePager
+              :page="runs.page"
+              :page-size="runs.size"
+              :total="runs.total"
+              @change="(p, n) => turn(runs, p, n)"
+            />
           </div>
         </div>
       </section>

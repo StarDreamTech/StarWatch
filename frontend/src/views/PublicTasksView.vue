@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import DataTablePager from '@/components/common/data-table/DataTablePager.vue'
 import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, ChevronRight, Globe2 } from '@lucide/vue'
 import { VBtn } from 'vuetify/components/VBtn'
-import { VPagination } from 'vuetify/components/VPagination'
 import { VTable } from 'vuetify/components/VTable'
 import MetricCharts from '@/components/common/MetricCharts.vue'
 import TaskStatus from '@/components/common/TaskStatus.vue'
@@ -18,11 +18,17 @@ import type { Page, PublicTask, PublicDetail } from '@/types/api'
 const id = String(useRoute().params.id || '')
 const task = shallowRef<PublicDetail>()
 const page = ref(1)
+const pageSize = ref(PAGE_SIZE)
 const directory = shallowRef<Page<PublicTask>>()
 const loading = ref(true)
 const error = ref('')
 let controller: AbortController | undefined
 let timer = 0
+function goToPage(next: number, size: number) {
+  pageSize.value = size
+  loading.value = true
+  void load(next)
+}
 async function load(target = page.value) {
   controller?.abort()
   controller = new AbortController()
@@ -34,7 +40,10 @@ async function load(target = page.value) {
       task.value = detail
     } else {
       const list = await api<Page<PublicTask>>(
-        withQuery('/public/tasks', { limit: PAGE_SIZE, offset: (target - 1) * PAGE_SIZE }),
+        withQuery('/public/tasks', {
+          limit: pageSize.value,
+          offset: (target - 1) * pageSize.value,
+        }),
         { signal },
       )
       if (signal.aborted) return
@@ -131,11 +140,12 @@ onUnmounted(() => {
         </div>
         <TaskStatus :task="row" /><ChevronRight :size="16" class="shrink-0 text-muted" />
       </RouterLink>
-      <VPagination
-        v-if="directory.total > PAGE_SIZE"
-        :model-value="page"
-        :length="Math.ceil(directory.total / PAGE_SIZE)"
-        @update:model-value="load"
+      <DataTablePager
+        :total="directory.total"
+        :page="page"
+        :page-size="pageSize"
+        :loading="loading"
+        @change="goToPage"
       />
     </template>
   </main>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataTablePager from '@/components/common/data-table/DataTablePager.vue'
 import { VBtn } from 'vuetify/components/VBtn'
 import { VCheckboxBtn } from 'vuetify/components/VCheckbox'
 import { Bell } from '@lucide/vue'
@@ -20,28 +21,38 @@ const ui = useUiStore()
 const items = ref<Notification[]>([])
 const total = ref(0)
 const page = ref(1)
+const pageSize = ref(PAGE_SIZE)
 const unreadOnly = ref(false)
 const loading = ref(true)
 const error = ref('')
 const current = moduleById('alerts')
 
-async function load() {
+let request = 0
+async function load(): Promise<void> {
+  const version = ++request
   error.value = ''
   try {
     const result = await api<Page<Notification>>(
       withQuery('/notifications', {
         unread_only: unreadOnly.value || undefined,
-        limit: PAGE_SIZE,
-        offset: (page.value - 1) * PAGE_SIZE,
+        limit: pageSize.value,
+        offset: (page.value - 1) * pageSize.value,
       }),
     )
+    if (version !== request) return
+    const last = Math.max(1, Math.ceil(result.total / pageSize.value))
+    if (page.value > last) {
+      page.value = last
+      return load()
+    }
     items.value = result.items
     total.value = result.total
     await catalog.refresh()
   } catch (caught) {
+    if (version !== request) return
     error.value = caught instanceof ApiError ? caught.message : '通知加载失败'
   } finally {
-    loading.value = false
+    if (version === request) loading.value = false
   }
 }
 
@@ -50,13 +61,9 @@ function showUnreadOnly() {
   void load()
 }
 
-function previousPage() {
-  page.value -= 1
-  void load()
-}
-
-function nextPage() {
-  page.value += 1
+function goToPage(next: number, size: number) {
+  pageSize.value = size
+  page.value = next
   void load()
 }
 
@@ -119,11 +126,13 @@ onMounted(() => void load())
           <VBtn v-if="!item.read" type="button" @click="mark([item.id])"> 标为已读 </VBtn>
         </div>
       </article>
-      <div v-if="total > PAGE_SIZE" class="pager">
-        <VBtn type="button" :disabled="page <= 1" @click="previousPage"> 上一页 </VBtn>
-        <span>第 {{ page }} 页，共 {{ total }} 条</span>
-        <VBtn type="button" :disabled="page * PAGE_SIZE >= total" @click="nextPage"> 下一页 </VBtn>
-      </div>
+      <DataTablePager
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        :loading="loading"
+        @change="goToPage"
+      />
     </div>
   </ModulePageShell>
 </template>

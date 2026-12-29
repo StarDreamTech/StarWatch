@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataTablePager from '@/components/common/data-table/DataTablePager.vue'
 import { VBtn } from 'vuetify/components/VBtn'
 import { VTextField } from 'vuetify/components/VTextField'
 import {
@@ -6,8 +7,6 @@ import {
   Activity,
   ChartSpline,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   LayoutTemplate,
   Pencil,
   Play,
@@ -47,6 +46,7 @@ const catalog = useCatalogStore()
 const tasks = ref<Task[]>([])
 const total = ref(0)
 const page = ref(1)
+const pageSize = ref(PAGE_SIZE)
 const keyword = ref('')
 const loading = ref(true)
 const error = ref('')
@@ -90,13 +90,17 @@ async function load(): Promise<void> {
         task_type: taskType.value,
         include_activity: true,
         q: keyword.value.trim() || undefined,
-        limit: PAGE_SIZE,
-        offset: (page.value - 1) * PAGE_SIZE,
+        limit: pageSize.value,
+        offset: (page.value - 1) * pageSize.value,
       }),
     )
     if (version !== requestId) return
-    if (!result.items.length && page.value > 1 && result.total <= (page.value - 1) * PAGE_SIZE) {
-      page.value = Math.max(1, Math.ceil(result.total / PAGE_SIZE))
+    if (
+      !result.items.length &&
+      page.value > 1 &&
+      result.total <= (page.value - 1) * pageSize.value
+    ) {
+      page.value = Math.max(1, Math.ceil(result.total / pageSize.value))
       return load()
     }
     tasks.value = result.items
@@ -182,7 +186,8 @@ async function run(task: Task) {
   }
 }
 
-function goToPage(next: number) {
+function goToPage(next: number, size: number) {
+  pageSize.value = size
   page.value = next
   void load()
 }
@@ -408,15 +413,13 @@ async function remove(task: Task) {
           />
         </div>
       </article>
-      <div v-if="total > PAGE_SIZE" class="pager">
-        <VBtn type="button" :disabled="page <= 1" @click="goToPage(page - 1)">
-          <ChevronLeft :size="16" />上一页
-        </VBtn>
-        <span>{{ page }} / {{ Math.ceil(total / PAGE_SIZE) }}</span>
-        <VBtn type="button" :disabled="page * PAGE_SIZE >= total" @click="goToPage(page + 1)">
-          下一页<ChevronRight :size="16" />
-        </VBtn>
-      </div>
+      <DataTablePager
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        :loading="loading"
+        @change="goToPage"
+      />
     </div>
   </ModulePageShell>
 </template>

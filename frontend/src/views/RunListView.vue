@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataTablePager from '@/components/common/data-table/DataTablePager.vue'
 import { VCheckboxBtn } from 'vuetify/components/VCheckbox'
 import { VBtn } from 'vuetify/components/VBtn'
 import { useDate } from 'vuetify'
@@ -9,7 +10,6 @@ import { ScrollText } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { VDataTable } from 'vuetify/components/VDataTable'
-import { VPagination } from 'vuetify/components/VPagination'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSkeleton from '@/components/common/LoadingSkeleton.vue'
 import ModulePageShell from '@/components/common/ModulePageShell.vue'
@@ -40,6 +40,7 @@ let debounce = 0
 
 const total = ref(0)
 const page = ref(1)
+const pageSize = ref(PAGE_SIZE)
 const outcome = ref<Outcome | ''>('')
 const loading = ref(true)
 const error = ref('')
@@ -81,13 +82,13 @@ async function load() {
         since: dateBoundary(start),
         until: dateBoundary(end, true),
         outcome: outcome.value || undefined,
-        limit: PAGE_SIZE,
-        offset: (page.value - 1) * PAGE_SIZE,
+        limit: pageSize.value,
+        offset: (page.value - 1) * pageSize.value,
       }),
     )
     if (currentVersion !== version || selected.value.length) return
     if (!result.items.length && page.value > 1) {
-      page.value = Math.max(1, Math.ceil(result.total / PAGE_SIZE))
+      page.value = Math.max(1, Math.ceil(result.total / pageSize.value))
       await load()
       return
     }
@@ -101,7 +102,8 @@ async function load() {
   }
 }
 
-function goToPage(next: number) {
+function goToPage(next: number, size: number) {
+  pageSize.value = size
   selected.value = []
   page.value = next
   loading.value = true
@@ -113,7 +115,7 @@ watch([outcome, taskId, keyword, dateFrom, dateTo, displayZone], () => {
   selected.value = []
   loading.value = true
   window.clearTimeout(debounce)
-  debounce = window.setTimeout(() => goToPage(1), 250)
+  debounce = window.setTimeout(() => goToPage(1, pageSize.value), 250)
 })
 
 onMounted(() => {
@@ -280,14 +282,12 @@ async function deleteSelected() {
           }}
         </template>
       </VDataTable>
-      <VPagination
-        v-if="total > PAGE_SIZE"
-        :model-value="page"
-        :length="Math.ceil(total / PAGE_SIZE)"
-        :total-visible="5"
-        density="comfortable"
-        class="my-2"
-        @update:model-value="goToPage"
+      <DataTablePager
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        :loading="loading"
+        @change="goToPage"
       />
     </section>
   </ModulePageShell>

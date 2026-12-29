@@ -52,3 +52,7 @@
 - 现有 FastAPI TestClient 依赖发出 httpx 弃用提示。
 
 [2026-12-06 | OpenBot / Codex | GPT-6]
+
+## 星梦分页
+
+`frontend/src/components/common/data-table/DataTablePager.vue` 通过 Vuetify 的 VBtn、AppSelect 连接公共页码算法与样式。任务、运行、公开监控、通知、用户管理和所选用户的任务及运行记录按 limit 和 offset 请求。请求历史和模板接口只返回数组，每次多取一条判断是否还有下一页，删除后重新请求当前页。表格接收当前页数据时关闭组件内部二次分页。 [2026-12-29 | Codex | GPT-6]

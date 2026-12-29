@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataTablePager from '@/components/common/data-table/DataTablePager.vue'
 import { VBtn } from 'vuetify/components/VBtn'
 import { VListItem } from 'vuetify/components/VList'
 import {
@@ -6,8 +7,6 @@ import {
   ArrowRight,
   Bell,
   CalendarClock,
-  ChevronLeft,
-  ChevronRight,
   Clock3,
   Gauge,
   Globe,
@@ -49,11 +48,11 @@ const updated = ref('')
 // Preserve the directory selection when returning from a log or the full chart.
 const navigation = useRouter().options.history
 const saved = navigation.state.overview as
-  { type: TaskType | ''; page: number; id: string } | undefined
+  { type: TaskType | ''; page: number; id: string; size?: number } | undefined
 const type = ref<TaskType | ''>(saved?.type ?? '')
 const page = ref(saved?.page ?? 1)
 const total = ref(0)
-const pageSize = 6
+const pageSize = ref(saved?.size ?? 6)
 const selectedId = ref(saved?.id ?? '')
 const current = computed(() => tasks.value.find((t) => t.id === selectedId.value))
 const icons = { page_change: Globe, api_check: HeartPulse, load_test: Gauge }
@@ -80,8 +79,8 @@ async function load(refreshStats = false) {
     api<Page<Task>>(
       withQuery('/tasks', {
         task_type: type.value,
-        limit: pageSize,
-        offset: (page.value - 1) * pageSize,
+        limit: pageSize.value,
+        offset: (page.value - 1) * pageSize.value,
       }),
       { signal },
     ),
@@ -93,7 +92,7 @@ async function load(refreshStats = false) {
   if (logs.status === 'fulfilled') recent.value = logs.value.items
   if (list.status === 'fulfilled') {
     total.value = list.value.total
-    const lastPage = Math.max(1, Math.ceil(total.value / pageSize))
+    const lastPage = Math.max(1, Math.ceil(total.value / pageSize.value))
     if (page.value > lastPage) {
       page.value = lastPage
       return
@@ -109,13 +108,13 @@ async function load(refreshStats = false) {
 watch(type, () => {
   page.value = 1
 })
-watch([type, page], () => {
+watch([type, page, pageSize], () => {
   tasks.value = []
   loading.value = true
   void load()
 })
-watch([type, page, selectedId], ([type, page, id]) => {
-  navigation.replace(navigation.location, { overview: { type, page, id } })
+watch([type, page, selectedId, pageSize], ([type, page, id, size]) => {
+  navigation.replace(navigation.location, { overview: { type, page, id, size } })
 })
 onMounted(() => {
   void load()
@@ -250,30 +249,19 @@ onUnmounted(() => {
           aria-label="查看监控任务"
           class="mobile-picker"
         />
-        <div
-          v-if="total > pageSize"
-          class="pagination flex items-center justify-between border-t border-line px-2 pt-2 text-xs text-muted tabular-nums"
-        >
-          <VBtn
-            icon
-            variant="text"
-            size="small"
-            :disabled="loading || page === 1"
-            aria-label="上一页任务"
-            @click="page--"
-            ><ChevronLeft :size="17"
-          /></VBtn>
-          {{ page }} / {{ Math.ceil(total / pageSize) }}
-          <VBtn
-            icon
-            variant="text"
-            size="small"
-            :disabled="loading || page * pageSize >= total"
-            aria-label="下一页任务"
-            @click="page++"
-            ><ChevronRight :size="17"
-          /></VBtn>
-        </div>
+        <DataTablePager
+          :page="page"
+          :page-size="pageSize"
+          :sizes="[6, 12, 24]"
+          :total="total"
+          :loading="loading"
+          @change="
+            (next, size) => {
+              page = next
+              pageSize = size
+            }
+          "
+        />
       </section>
       <LoadingSkeleton v-if="loading" />
       <article v-else-if="current" class="detail card grid min-w-0 content-start gap-4">
@@ -489,9 +477,6 @@ onUnmounted(() => {
   .directory header {
     padding: 0;
   }
-  .pagination {
-    grid-column: 1/-1;
-  }
   .task-choices {
     display: none;
   }
@@ -558,13 +543,6 @@ onUnmounted(() => {
   }
   .type-picker {
     flex: 1;
-  }
-  .pagination {
-    justify-content: center;
-    padding: 0;
-    gap: 12px;
-    border: 0;
-    margin-block: -2px -6px;
   }
   .summary-item {
     padding: 10px 0;

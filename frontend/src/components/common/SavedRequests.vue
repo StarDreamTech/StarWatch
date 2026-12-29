@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataTablePager from './data-table/DataTablePager.vue'
 import { VBtn } from 'vuetify/components/VBtn'
 import { onMounted, ref } from 'vue'
 import { api } from '@/lib/client'
@@ -14,19 +15,32 @@ const rows = ref<(MonitorTemplate | HistoryEntry)[]>([])
 const error = ref('')
 const more = ref(false)
 const busy = ref(false)
-async function load() {
+const page = ref(1)
+const size = ref(20)
+let request = 0
+async function load(next = page.value, limit = size.value): Promise<void> {
+  const version = ++request
   error.value = ''
   busy.value = true
   try {
     const list = await api<(MonitorTemplate | HistoryEntry)[]>(
-      '/debug/saved/' + props.collection + '?offset=' + rows.value.length,
+      '/debug/saved/' +
+        props.collection +
+        '?limit=' +
+        (limit + 1) +
+        '&offset=' +
+        (next - 1) * limit,
     )
-    more.value = list.length === 20
-    rows.value.push(...list)
+    if (version !== request) return
+    if (!list.length && next > 1) return load(next - 1, limit)
+    page.value = next
+    size.value = limit
+    more.value = list.length > limit
+    rows.value = list.slice(0, limit)
   } catch (e) {
     error.value = String(e)
   } finally {
-    busy.value = false
+    if (version === request) busy.value = false
   }
 }
 async function remove(id: string) {
@@ -44,7 +58,7 @@ async function remove(id: string) {
     return
   try {
     await api('/debug/saved/' + props.collection + '/' + id, { method: 'DELETE' })
-    rows.value = rows.value.filter((row) => row.id !== id)
+    await load()
   } catch (e) {
     error.value = String(e)
   }
@@ -57,7 +71,7 @@ async function copy(id: string) {
     error.value = '复制失败，请复制模板链接地址'
   }
 }
-onMounted(load)
+onMounted(() => void load())
 </script>
 <template>
   <section class="card form-card">
@@ -106,9 +120,16 @@ onMounted(load)
           : '还没有模板。在「新建监控」中配置带查询参数的 HTTPS GET 请求，提取 JSON 字段后，在「设置计划」里选择「保存为模板并分享」。'
       }}
     </p>
-    <VBtn v-if="more" :disabled="busy" @click="load">加载更多</VBtn>
+    <DataTablePager
+      :page="page"
+      :page-size="size"
+      :sizes="[10, 20, 40]"
+      :has-next="more"
+      :loading="busy"
+      @change="load"
+    />
     <p v-if="busy" class="hint">正在加载…</p>
-    <p v-if="error" role="alert">{{ error }} <VBtn size="small" @click="load">重试</VBtn></p>
+    <p v-if="error" role="alert">{{ error }} <VBtn size="small" @click="load()">重试</VBtn></p>
   </section>
 </template>
 <style scoped>
